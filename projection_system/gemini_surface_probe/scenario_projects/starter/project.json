@@ -1,0 +1,265 @@
+{
+  "schema": "gemini_scenario_project",
+  "version": 1,
+  "name": "테이블 사물 시나리오",
+  "assets": {
+    "supplied_20261210_intro_02_video": {
+      "name": "화분 · 물주기 걱정 · 투사용 영상",
+      "path": "assets/supplied_intro_20261210/intro_02_plant_projection.mp4",
+      "kind": "video"
+    },
+    "supplied_20261210_intro_02_audio": {
+      "name": "화분 · 물주기 걱정 · 음성",
+      "path": "assets/supplied_intro_20261210/intro_02_plant_voice.mp3",
+      "kind": "audio"
+    },
+    "supplied_20261210_intro_04_video": {
+      "name": "캘린더 · 자기소개 · 투사용 영상",
+      "path": "assets/supplied_intro_20261210/intro_04_calendar_projection.mp4",
+      "kind": "video"
+    },
+    "supplied_20261210_intro_04_audio": {
+      "name": "캘린더 · 자기소개 · 음성",
+      "path": "assets/supplied_intro_20261210/intro_04_calendar_voice.mp3",
+      "kind": "audio"
+    },
+    "supplied_20261210_intro_05_video": {
+      "name": "화분 · 자기소개 · 투사용 영상",
+      "path": "assets/supplied_intro_20261210/intro_05_plant_projection.mp4",
+      "kind": "video"
+    }
+  },
+  "idle": {
+    "plant": {
+      "video": null
+    },
+    "calendar": {
+      "video": null
+    },
+    "clock": {
+      "video": null
+    },
+    "tumbler": {
+      "video": null
+    }
+  },
+  "scenarios": [
+    {
+      "id": "intro",
+      "name": "사용 초기",
+      "cues": [
+        {
+          "id": "intro_01",
+          "role": null,
+          "kind": "wait",
+          "title": "물주기 상황 준비",
+          "text": "물을 다시 주려는 동작을 준비하고 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "intro_02",
+          "role": "plant",
+          "kind": "line",
+          "title": "화분 · 물주기 걱정",
+          "text": "어... 나 이렇게 물 많이 주면 안 되는데",
+          "expression": "worried",
+          "video": "supplied_20261210_intro_02_video",
+          "audio": "supplied_20261210_intro_02_audio",
+          "duration_s": 6.416666666666667,
+          "playback_end": "longest"
+        },
+        {
+          "id": "intro_03",
+          "role": null,
+          "kind": "wait",
+          "title": "사용자 · 놀란 반응",
+          "text": "사용자: “어, 말하네?” 분무를 멈추고 분무기를 내려놓은 뒤 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "intro_04",
+          "role": "calendar",
+          "kind": "line",
+          "title": "캘린더 · 자기소개",
+          "text": "반가워. 난 여기 일정 담당.",
+          "expression": "greeting",
+          "video": "supplied_20261210_intro_04_video",
+          "audio": "supplied_20261210_intro_04_audio",
+          "duration_s": 5.0,
+          "playback_end": "longest"
+        },
+        {
+          "id": "intro_05",
+          "role": "plant",
+          "kind": "line",
+          "title": "화분 · 자기소개",
+          "text": "잘 부탁해. 나는 일주일에 한 번만 물 주면 돼.",
+          "expression": "shy",
+          "video": "supplied_20261210_intro_05_video",
+          "audio": null,
+          "duration_s": 6.041666666666667,
+          "playback_end": "longest"
+        }
+      ]
+    },
+    {
+      "id": "competence",
+      "name": "사용 중기 · 유능",
+      "cues": [
+        {
+          "id": "competence_01",
+          "role": "calendar",
+          "kind": "line",
+          "title": "캘린더 · 오늘 마감 안내",
+          "text": "오늘 자정 마감이야. 빨리 마무리해서 제출하자",
+          "expression": "urgent",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "competence_02",
+          "role": null,
+          "kind": "wait",
+          "title": "사용자 · 알람 요청",
+          "text": "사용자: “10분 뒤에 제출할게. 알람 맞춰줘!” 요청 후 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "competence_03",
+          "role": "clock",
+          "kind": "timer_start",
+          "title": "알람시계 · 10분 타이머 시작",
+          "text": "응, 10분 맞췄어. 얼른 얼른 하자고~!",
+          "expression": "speaking",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0,
+          "timer_seconds": 600
+        },
+        {
+          "id": "competence_04",
+          "role": "tumbler",
+          "kind": "line",
+          "title": "텀블러 · 물 마시기 권유",
+          "text": "너 바쁜 거 알지만... 물도 좀 마시면서 작업해...",
+          "expression": "worried",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "competence_05",
+          "role": null,
+          "kind": "wait",
+          "title": "사용자 · 물 마시기",
+          "text": "텀블러를 들어 물을 마시고 제자리에 놓은 뒤 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "competence_06",
+          "role": "clock",
+          "kind": "timer_end",
+          "title": "알람시계 · 시간 종료 안내",
+          "text": "10분 됐어. 참고문헌 정리부터 하자.",
+          "expression": "alert",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        }
+      ]
+    },
+    {
+      "id": "emotion",
+      "name": "사용 중기 · 감정",
+      "cues": [
+        {
+          "id": "emotion_01",
+          "role": null,
+          "kind": "wait",
+          "title": "사용자 · 커피 고민",
+          "text": "사용자: “저녁인데 커피 마실까 말까?” 커피 스틱을 준비하고 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "emotion_02",
+          "role": "tumbler",
+          "kind": "line",
+          "title": "텀블러 · 커피 만류",
+          "text": "안돼... 너.. 오늘은... 정말 일찍 자야 하는데...",
+          "expression": "worried",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "emotion_03",
+          "role": "calendar",
+          "kind": "line",
+          "title": "캘린더 · 다른 의견",
+          "text": "오늘 너 과제 다 하고 자야 될 것 같은데 커피 한 잔만 더 마셔도 될 것 같아.",
+          "expression": "persuading",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "emotion_04",
+          "role": null,
+          "kind": "wait",
+          "title": "사용자 · 커피 선택",
+          "text": "사용자: “너무 졸려서 과제 못하겠어. 마실게.” 커피 스틱을 뜯은 뒤 행동 완료를 누르세요.",
+          "expression": "idle",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        },
+        {
+          "id": "emotion_05",
+          "role": "tumbler",
+          "kind": "line",
+          "title": "텀블러 · 선택 수용",
+          "text": "그러면... 너 대신에 물 많이 마셔야 해...!",
+          "expression": "accepting",
+          "video": null,
+          "audio": null,
+          "duration_s": 4.0
+        }
+      ]
+    }
+  ],
+  "projection_setup": {
+    "display_index": null,
+    "device_index": 0,
+    "camera_width": 1280,
+    "fps": 30,
+    "imgsz": 960,
+    "confidence": 0.2,
+    "recognition_model": "broad",
+    "margin_px": 3,
+    "calibration_path": "setup/calibration.json",
+    "marker_box": [
+      0.15,
+      0.15,
+      0.85,
+      0.85
+    ],
+    "local_affine": false,
+    "role_profiles": {}
+  }
+}
