@@ -8,3 +8,9 @@
 *.mp4 binary
 *.mp3 binary
 *.png binary
+*.bat text eol=crlf
+*.sh text eol=lf
+*.command text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
