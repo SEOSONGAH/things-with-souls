@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>현장 조종기</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;600;700&amp;family=Lexend:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#111417}
+a{color:#8fd0ec}a:hover{color:#c5e8f7}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #8fd0ec;outline-offset:3px}
+.rd{-webkit-appearance:none;appearance:none;background-color:transparent;display:block;width:100%;height:44px;margin:0;background-image:linear-gradient(#eef3f5,#eef3f5),linear-gradient(#3a4248,#3a4248);background-position:left center;background-repeat:no-repeat;cursor:pointer}
+.rd::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:14px;border:0;background:#fff}
+.rd::-moz-range-thumb{width:28px;height:28px;border-radius:14px;border:0;background:#fff}
+</style>
+<style>html,body{height:100%;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}#app{position:fixed;left:0;top:0;width:1180px;height:820px}</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="js/robotsim.js"></script>
+<script type="module" src="js/remote.js"></script>
+</body>
+</html>

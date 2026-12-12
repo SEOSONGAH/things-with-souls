@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>사물 맵핑 · Getting in Touch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;600;700&amp;family=Lexend:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#eff1f3}
+a{color:#1f6f93}a:hover{color:#164f69}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:hover{filter:brightness(.97)}
+button:focus-visible,input:focus-visible{outline:2px solid #1f6f93;outline-offset:2px}
+.rg{-webkit-appearance:none;appearance:none;background-color:transparent;width:100%;height:28px;margin:0;background-image:linear-gradient(#3d464d,#3d464d),linear-gradient(#dde2e5,#dde2e5);background-position:left center;background-repeat:no-repeat;border-radius:3px;cursor:pointer}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:9px;background:#fff;border:2px solid #3d464d;box-sizing:border-box}
+.rg::-moz-range-thumb{width:14px;height:14px;border-radius:9px;background:#fff;border:2px solid #3d464d}
+.scrub{-webkit-appearance:none;appearance:none;opacity:0;cursor:ew-resize}
+.app{position:relative;height:100vh;min-height:760px;overflow:hidden}
+.stage{position:absolute;inset:0;overflow:hidden}.left{position:absolute;left:20px;top:20px;bottom:20px;width:284px}.right{position:absolute;right:20px;top:20px;bottom:20px;width:292px}.bot{position:absolute;left:324px;right:332px;bottom:20px}.views{position:absolute;left:324px;right:332px;top:20px}
+
+.cams{position:absolute;left:324px;right:332px;top:76px;bottom:308px;overflow:auto;z-index:2}.pip{position:absolute;left:336px;top:76px;width:220px;z-index:2}
+@media(max-width:1060px){.cams{position:static;order:1}.pip{display:none}.app{height:auto;display:flex;flex-direction:column;gap:12px;padding:12px;overflow:visible}.stage{position:relative;inset:auto;height:420px;order:1}.bot{position:static;order:2}.left{position:static;width:auto;order:3}.right{position:static;width:auto;order:4}.views{left:12px;right:12px;top:12px;z-index:3}}
+.app.map .maphead{position:absolute;left:20px;right:20px;top:16px;z-index:3}
+.app.map .stage{left:20px;top:84px;bottom:20px;right:auto;width:calc(34% - 30px);border-radius:22px;background:#e9ecee}
+.app.map .mapcam{position:absolute;top:84px;bottom:20px;left:calc(34% + 10px);width:calc(40% - 10px)}
+.app.map .mapobj{position:absolute;top:84px;bottom:20px;right:20px;width:calc(26% - 40px)}
+@media(max-width:1060px){.app.map .maphead{position:static;flex-wrap:wrap}.app.map .stage{position:relative;width:auto;height:360px}.app.map .mapcam,.app.map .mapobj{position:static;width:auto}}
+</style>
+
+</head>
+<body>
+<div id="app"></div>
+<script src="js/robotsim.js"></script>
+<script>window.MAP_MODE = true;</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

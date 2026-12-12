@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빔프로젝터 출력 · Getting in Touch</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+body.calib{cursor:default}
+/* 영상·그림은 소리/원본용으로만 두고, 화면에는 캔버스로 그린다 */
+#v,#img{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+#out,#ui{position:fixed;inset:0;width:100%;height:100%;display:block}
+#out{background:#000}
+#ui{pointer-events:none}
+body.calib #ui{pointer-events:auto}
+#gate{position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#cfd6db;font-family:Lexend,'Gothic A1','Malgun Gothic',sans-serif;text-align:center;cursor:pointer}
+#gate b{display:block;margin-bottom:10px;color:#fff;font-size:28px;font-weight:600}
+#gate span{display:block;font-size:16px;line-height:1.6}
+#tag{position:fixed;left:16px;bottom:14px;color:#3d464d;font:13px Lexend,'Malgun Gothic',sans-serif}
+#help{position:fixed;left:50%;top:18px;transform:translateX(-50%);display:none;padding:10px 16px;border-radius:14px;background:rgba(22,25,28,.92);color:#eef3f5;font:13px/1.55 Lexend,'Gothic A1','Malgun Gothic',sans-serif;text-align:center;white-space:nowrap}
+#help b{color:#f2c14e;font-weight:600}
+body.calib #help{display:block}
+</style>
+</head>
+<body>
+<video id="v" playsinline preload="auto"></video>
+<img id="img" alt="">
+<canvas id="out"></canvas>
+<canvas id="ui"></canvas>
+<div id="help"><b>빔 맞추기</b> · 사물 위 실제 빛을 보면서 네 모서리를 끌어 앞면에 맞춰요 · 안쪽을 끌면 통째로 이동<br>Tab 다음 사물 · 화살표 1px (Shift 10px) · R 처음 모양 · C 또는 Esc 끝내기 · 바꾸면 바로 저장돼요</div>
+<div id="gate"><div><b>빔프로젝터 출력 화면</b><span>이 창을 빔프로젝터 화면으로 옮기고 한 번 클릭하세요.<br>전체 화면으로 바뀌고 소리 재생이 허용돼요.</span></div></div>
+<div id="tag"></div>
+<script type="module">
+import { Link } from './js/core.js';
+const v = document.getElementById('v'), img = document.getElementById('img'), cv = document.getElementById('out'), ui = document.getElementById('ui');
+const gate = document.getElementById('gate'), tag = document.getElementById('tag');
+const q = new URLSearchParams(location.search), KEY_ON = q.get('key') !== '0';
+const KEY = (q.get('keycolor') || '3c7efe').match(/../g).map((h) => parseInt(h, 16) / 255);
+const IDS = ['pot', 'cal', 'tum', 'alm'], NAME = { pot: '화분', cal: '캘린더', tum: '텀블러', alm: '알람시계' };
+const COL = { pot: '#7fd09a', cal: '#8fd0ec', tum: '#f2c14e', alm: '#f08aa0' };
+
+// ---- 사물별 앞면 네 점 (화면 비율 0~1, 왼위→오위→오아래→왼아래). 팀원 시스템의 "사물별 앞면 보정"과 같은 방식
+const DEF = {}; IDS.forEach((id, i) => { const x0 = 0.06 + i * 0.235, x1 = x0 + 0.19; DEF[id] = [[x0, 0.3], [x1, 0.3], [x1, 0.7], [x0, 0.7]]; });
+let quads = {}; // 저장된 것만
+const quadOf = (id) => quads[id] || DEF[id];
+
+// ---- 수학: 단위 사각형 → 네 점 호모그래피, 역행렬
+function homo(p) { // p: 4 points [x,y] for (0,0),(1,0),(1,1),(0,1)
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = p;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) { const den = dx1 * dy2 - dx2 * dy1; g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den; }
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1];
+}
+function inv3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+}
+const apply = (m, x, y) => { const w = m[6] * x + m[7] * y + m[8]; return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w]; };
+const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c; } return c; };
+
+// ---- WebGL: 네 점 영역 안에 영상을 원근 보정해서 넣고, 파란 배경은 검게, 뎁스 외곽선 밖은 잘라냄
+const gl = cv.getContext('webgl', { alpha: false, antialias: false });
+const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FS = `precision highp float;uniform sampler2D t,mk;uniform vec3 k;uniform float on,useMask;uniform mat3 Hi;uniform vec2 res;
+vec2 cc(vec3 c){return vec2(dot(c,vec3(-.169,-.331,.5)),dot(c,vec3(.5,-.419,-.081)));}
+void main(){vec2 s=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y);vec3 u=Hi*vec3(s,1.);vec2 uv=u.xy/u.z;
+if(u.z<=0.||uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)discard;
+vec3 c=texture2D(t,uv).rgb;float d=distance(cc(c),cc(k));float a=mix(1.,smoothstep(.10,.22,d),on);
+vec3 o=c;if(on>.5){o.b=min(o.b,max(o.r,o.g)+.08*a);}
+float m=mix(1.,texture2D(mk,vec2(s.x/res.x,s.y/res.y)).r,useMask);float al=a*m;if(al<.01)discard;gl_FragColor=vec4(o*al,al);}`;
+const sh = (type, s0) => { const s = gl.createShader(type); gl.shaderSource(s, s0); gl.compileShader(s); return s; };
+const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const mkTex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
+const tex = mkTex(0), mtex = mkTex(1);
+gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+const U = (n) => gl.getUniformLocation(pr, n);
+gl.uniform1i(U('t'), 0); gl.uniform1i(U('mk'), 1); gl.uniform3fv(U('k'), KEY); gl.uniform1f(U('on'), KEY_ON ? 1 : 0);
+const maskCv = document.createElement('canvas'), mg = maskCv.getContext('2d');
+
+let src = null, target = null; // 지금 그리는 것(v/img)과 그 사물
+let surf = { at: 0, list: [] }, camH = null; // 뎁스 외곽선 (프로젝터 좌표로 바꾼 것)
+let calib = false, sel = 'pot';
+// 사물별 기본 깜박임 눈 (소리 없이 반복). 시나리오 1에서는 화분 눈을 꺼 둠 (화분에 혼이 깃드는 장면이라)
+const FACE_FILE = { pot: '화분', cal: '캘린더', tum: '텀블러', alm: '알람시계' };
+const idle = {}; IDS.forEach((id) => { const e = document.createElement('video'); e.muted = true; e.loop = true; e.playsInline = true; e.preload = 'auto'; e.src = 'videos/face/' + encodeURIComponent(FACE_FILE[id] + '_blink.mp4'); idle[id] = e; });
+let scene = 1;
+const idleOff = () => (scene === 1 ? ['pot'] : []);
+
+function draw() {
+  requestAnimationFrame(draw);
+  const r = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * r), h = Math.round(cv.clientHeight * r);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  if (ui.width !== w || ui.height !== h) { ui.width = w; ui.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  drawUi(w, h);
+  gl.uniform2f(U('res'), w, h);
+  // 평소: 빔 맞춘 사물마다 기본 깜박임 눈을 계속 반복 (시나리오 영상이 그 사물에서 나오는 동안만 빠짐)
+  const busy = src && target ? target : (src ? '*' : null);
+  IDS.forEach((id) => {
+    const iv = idle[id], want = !calib && quads[id] && !idleOff().includes(id) && busy !== id && busy !== '*';
+    if (!want) { if (!iv.paused) iv.pause(); return; }
+    if (iv.paused) iv.play().catch(() => {});
+    layer(iv, iv.videoWidth, iv.videoHeight, id, w, h, iv.readyState >= 2);
+  });
+  if (src) layer(src, src === v ? v.videoWidth : img.naturalWidth, src === v ? v.videoHeight : img.naturalHeight, target, w, h, src !== v || v.readyState >= 2);
+}
+function layer(el, sw, shh, id, w, h, ready) {
+  if (!sw || !shh || !ready) return;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+  try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, el); } catch (e) { return; }
+  // 어디에 넣을지: 그 사물의 네 점 (저장 안 했으면 화면 가운데에 비율 유지)
+  let P;
+  if (id && (quads[id] || calib)) P = quadOf(id).map(([x, y]) => [x * w, y * h]);
+  else { const s = Math.min(w / sw, h / shh), dw = sw * s, dh = shh * s, x0 = (w - dw) / 2, y0 = (h - dh) / 2; P = [[x0, y0], [x0 + dw, y0], [x0 + dw, y0 + dh], [x0, y0 + dh]]; }
+  const Hi = inv3(homo(P));
+  gl.uniformMatrix3fv(U('Hi'), false, [Hi[0], Hi[3], Hi[6], Hi[1], Hi[4], Hi[7], Hi[2], Hi[5], Hi[8]]);
+  // 뎁스 외곽선 마스크 (최근 2초 안에 받은 것 중 이 사물 영역에 들어오는 것)
+  const poly = id && Date.now() - surf.at < 2000 ? matchSurface(id) : null;
+  if (poly) {
+    if (maskCv.width !== w || maskCv.height !== h) { maskCv.width = w; maskCv.height = h; }
+    mg.fillStyle = '#000'; mg.fillRect(0, 0, w, h); mg.beginPath();
+    poly.forEach((ring) => ring.pts.forEach(([x, y], i) => (i ? mg.lineTo(x * w, y * h) : mg.moveTo(x * w, y * h))));
+    mg.fillStyle = '#fff'; mg.fill('evenodd');
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, mtex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, maskCv);
+    gl.uniform1f(U('useMask'), 1);
+  } else gl.uniform1f(U('useMask'), 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+requestAnimationFrame(draw);
+
+// 뎁스 대상 중 이 사물의 네 점 영역 안에 중심이 있는 것 (없으면 가장 가까운 것, 너무 멀면 없음)
+function matchSurface(id) {
+  const Q = quadOf(id), c = Q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+  let best = null, bd = 0.08;
+  surf.list.forEach((s) => { if (inside(s.center, Q)) { best = s; bd = -1; } else if (bd >= 0) { const d = Math.hypot(s.center[0] - c[0], s.center[1] - c[1]); if (d < bd) { bd = d; best = s; } } });
+  return best ? best.rings : null;
+}
+
+// ---- 빔 맞추기 화면 (UI 캔버스): 사물별 격자, 이름, 모서리 손잡이, 뎁스 외곽선
+const ug = ui.getContext('2d');
+function drawUi(w, h) {
+  ug.clearRect(0, 0, w, h);
+  if (!calib) return;
+  const k = w / 1280;
+  IDS.forEach((id) => {
+    const Q = quadOf(id).map(([x, y]) => [x * w, y * h]), H = homo(Q), on = id === sel, col = COL[id];
+    ug.lineWidth = (on ? 2.5 : 1.5) * k; ug.strokeStyle = col; ug.globalAlpha = on ? 1 : 0.7;
+    ug.beginPath(); for (let i = 1; i < 6; i++) { const t = i / 6, a = apply(H, t, 0), b = apply(H, t, 1), c = apply(H, 0, t), d = apply(H, 1, t); ug.moveTo(a[0], a[1]); ug.lineTo(b[0], b[1]); ug.moveTo(c[0], c[1]); ug.lineTo(d[0], d[1]); } ug.stroke();
+    ug.lineWidth = (on ? 4 : 2.5) * k; ug.beginPath(); Q.forEach((p, i) => (i ? ug.lineTo(p[0], p[1]) : ug.moveTo(p[0], p[1]))); ug.closePath(); ug.stroke();
+    const m = apply(H, 0.5, 0.5); ug.fillStyle = col; ug.font = `600 ${Math.round(22 * k)}px Lexend, 'Gothic A1', 'Malgun Gothic', sans-serif`; ug.textAlign = 'center'; ug.textBaseline = 'middle';
+    ug.fillText(NAME[id] + (quads[id] ? '' : ' (기본)'), m[0], m[1]);
+    Q.forEach((p, i) => { ug.beginPath(); ug.arc(p[0], p[1], (on ? 11 : 7) * k, 0, 7); ug.fillStyle = on && drag && drag.i === i ? '#fff' : col; ug.fill(); });
+    ug.globalAlpha = 1;
+  });
+  if (Date.now() - surf.at < 2000) { // 뎁스로 받은 외곽선
+    ug.strokeStyle = '#5ee0ff'; ug.lineWidth = 2 * k; ug.setLineDash([6 * k, 5 * k]);
+    surf.list.forEach((s) => s.rings.forEach((r) => { ug.beginPath(); r.pts.forEach(([x, y], i) => (i ? ug.lineTo(x * w, y * h) : ug.moveTo(x * w, y * h))); ug.closePath(); ug.stroke(); }));
+    ug.setLineDash([]);
+  }
+}
+function setCalib(on) { calib = !!on; document.body.classList.toggle('calib', calib); if (calib) { gate.style.display = 'none'; armed = true; } }
+
+// 마우스로 모서리/전체 끌기
+let drag = null;
+const ptr = (e) => { const b = ui.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+ui.addEventListener('pointerdown', (e) => {
+  if (!calib) return; const p = ptr(e), W = ui.clientWidth, Hh = ui.clientHeight;
+  let hit = null, bd = 28;
+  [sel, ...IDS.filter((i) => i !== sel)].forEach((id) => quadOf(id).forEach((c, i) => { const d = Math.hypot((c[0] - p[0]) * W, (c[1] - p[1]) * Hh); if (d < bd) { bd = d; hit = { id, i }; } }));
+  if (!hit) { const id = [sel, ...IDS].find((id) => inside(p, quadOf(id))); if (id) hit = { id, i: -1 }; }
+  if (!hit) return;
+  sel = hit.id; drag = { id: hit.id, i: hit.i, p0: p, q0: quadOf(hit.id).map((c) => c.slice()) };
+  try { ui.setPointerCapture(e.pointerId); } catch (_) {}
+});
+ui.addEventListener('pointermove', (e) => {
+  if (!drag) return; const p = ptr(e), dx = p[0] - drag.p0[0], dy = p[1] - drag.p0[1];
+  quads[drag.id] = drag.q0.map((c, i) => (drag.i < 0 || drag.i === i ? [c[0] + dx, c[1] + dy] : c.slice()));
+});
+const endDrag = () => { if (drag) { save(drag.id); drag = null; } };
+ui.addEventListener('pointerup', endDrag); ui.addEventListener('pointercancel', endDrag);
+let saveT = {};
+function save(id) { clearTimeout(saveT[id]); saveT[id] = setTimeout(() => link.send({ type: 'config', proj: { [id]: quads[id] ? quads[id].map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)]) : null } }), 250); }
+let cornerSel = -1;
+addEventListener('keydown', (e) => {
+  if (e.key === 'c' || e.key === 'C' || e.key === 'ㅊ') { setCalib(!calib); return; }
+  if (!calib) return;
+  if (e.key === 'Escape') { setCalib(false); return; }
+  if (e.key === 'Tab') { e.preventDefault(); sel = IDS[(IDS.indexOf(sel) + 1) % 4]; cornerSel = -1; return; }
+  if (/^[1-4]$/.test(e.key)) { cornerSel = +e.key - 1; return; } // 1~4: 모서리 하나만 화살표로
+  if (e.key === '0') { cornerSel = -1; return; }
+  if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') { quads[sel] = DEF[sel].map((c) => c.slice()); save(sel); return; }
+  const st = (e.shiftKey ? 10 : 1), dx = { ArrowLeft: -st, ArrowRight: st }[e.key] || 0, dy = { ArrowUp: -st, ArrowDown: st }[e.key] || 0;
+  if (!dx && !dy) return; e.preventDefault();
+  const W = ui.clientWidth, Hh = ui.clientHeight;
+  quads[sel] = quadOf(sel).map((c, i) => (cornerSel < 0 || cornerSel === i ? [c[0] + dx / W, c[1] + dy / Hh] : c.slice())); save(sel);
+});
+
+let armed = false;
+gate.onclick = async () => {
+  armed = true; gate.style.display = 'none';
+  try { await document.documentElement.requestFullscreen(); } catch (e) { /* 전체 화면 실패해도 재생은 됨 */ }
+  if (src === v && v.src) { v.muted = false; v.play().catch(() => {}); return; } // 재생 중이던 영상은 소리만 켜서 이어서
+  v.muted = true; try { await v.play(); } catch (e) {} v.pause(); v.muted = false;
+};
+document.addEventListener('dblclick', () => { if (armed && !calib) document.documentElement.requestFullscreen().catch(() => {}); });
+v.addEventListener('ended', () => { if (!v.loop) { src = null; target = null; } });
+const clear = () => { src = null; v.pause(); v.removeAttribute('src'); v.load(); img.removeAttribute('src'); };
+
+// 카메라 좌표(0~1) → 프로젝터 좌표(0~1): 팀원 보정 파일의 homography_camera_to_projector
+function camToProj(uv) { // 팀원 보정은 정규화 좌표(0~1)끼리 바꾸는 행렬
+  if (!camH) return uv; // 보정 파일이 없으면 그대로
+  const H = camH.H, x = uv[0], y = uv[1], w = H[2][0] * x + H[2][1] * y + H[2][2];
+  return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
+}
+
+let retired = false;
+function showGate(msg) { gate.querySelector('span').innerHTML = msg; gate.style.display = 'grid'; armed = false; }
+const link = new Link('output', (m) => {
+  if (m.type === 'output-takeover') { // 다른 출력 창이 새로 열림 → 이 창은 쉰다 (소리 두 번 방지)
+    retired = true; clear(); setCalib(false);
+    gate.onclick = () => location.reload();
+    showGate('다른 출력 창이 열려서 이 창은 쉬는 중이에요<br>이 창을 쓰려면 클릭하세요');
+    return;
+  }
+  if (retired) return;
+  if (m.type === 'config') {
+    if (m.proj && typeof m.proj === 'object' && !drag) quads = Object.assign({}, m.proj);
+    if (m.camH && m.camH.H) camH = { H: m.camH.H };
+    if (typeof m.scene === 'number') scene = m.scene;
+    return;
+  }
+  if (m.type === 'surfaces') {
+    surf = { at: Date.now(), list: (m.targets || []).filter((t) => t && t.contours).map((t) => ({
+      label: t.label, center: camToProj(t.center_uv || [0.5, 0.5]),
+      rings: t.contours.map((c) => ({ pts: (c.points || []).map(camToProj), hole: !!c.hole })) })) };
+    return;
+  }
+  if (m.type !== 'video') return;
+  if (m.action === 'calib') { setCalib(m.on); if (m.obj) sel = m.obj; return; }
+  if (m.action === 'stop') { clear(); target = null; tag.textContent = ''; return; }
+  if (m.action === 'pause') { if (src === v) v.pause(); return; } // 그 장면(프레임) 그대로 남김
+  if (m.action === 'loop') { v.loop = !!m.loop; return; }
+  if (m.action !== 'play' || !m.src) return;
+  target = IDS.includes(m.obj) ? m.obj : null;
+  if (/\.(jpe?g|png|webp|gif)$/i.test(m.src)) { clear(); img.onload = () => { src = img; }; img.src = m.src; return; }
+  img.removeAttribute('src');
+  v.src = m.src; v.currentTime = 0; v.muted = false; v.loop = !!m.loop; src = v;
+  // 새 영상을 연달아 누르면 이전 play() 가 AbortError 로 끝나는데, 그건 정상. 소리 허용이 막혔을 때(NotAllowedError)만 다시 클릭을 부탁
+  v.play().catch((e) => { if (e && e.name === 'NotAllowedError') { v.muted = true; v.play().catch(() => {}); showGate('소리가 막혔어요 · 이 화면을 한 번 클릭하면 소리가 나와요'); } });
+  tag.textContent = '';
+});
+// 자동 시작: projector.html?auto=1 (소리 자동 재생이 허용된 전용 창으로 열 때 클릭 없이 시작)
+if (q.get('auto') === '1') { armed = true; gate.style.display = 'none'; }
+// 미리보기: projector.html?src=videos/...&obj=tum (소리 없이 반복 재생)
+if (q.get('src')) { gate.style.display = 'none'; target = IDS.includes(q.get('obj')) ? q.get('obj') : null; v.muted = true; v.loop = true; v.src = q.get('src'); src = v; v.play().catch(() => {}); }
+if (q.get('calib') === '1') setCalib(true);
+let claimed = false; // 처음 연결됐을 때 한 번만 "이 창이 출력 맡음" 알림 (다시 연결될 때는 안 함)
+link.watch(() => { tag.textContent = link.up ? '' : '서버 연결 끊김 · 다시 연결 중'; if (link.up && !claimed && !retired && !q.has('noclaim')) { claimed = true; link.send({ type: 'claim' }); } });
+</script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Getting in Touch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;600;700&amp;family=Lexend:wght@400;500;600&amp;display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff1f3;color:#16191c;font-family:Lexend,'Gothic A1','Malgun Gothic',sans-serif;font-size:14px;line-height:1.45;word-break:keep-all}
+a{color:inherit;text-decoration:none}
+.wrap{display:grid;grid-template-columns:220px 1fr;gap:20px;min-height:100vh;padding:20px}
+.side{display:flex;flex-direction:column;gap:4px;padding:20px 14px;border-radius:22px;background:#fff}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px;font-weight:600;font-size:16px;letter-spacing:-.02em}
+.brand i{width:22px;height:22px;border-radius:11px;background:#16191c;position:relative}
+.brand i::before,.brand i::after{content:"";position:absolute;top:8px;width:4px;height:6px;border-radius:2px;background:#fff}
+.brand i::before{left:6px}.brand i::after{right:6px}
+.nav{display:flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;color:#3d464d;font-weight:500}
+.nav:hover{background:#f3f5f6}.nav.on{background:#eceff1;color:#16191c;font-weight:600}
+.side small{margin-top:auto;padding:0 8px;color:#5b656d;font-size:12px}
+.main{display:flex;flex-direction:column;gap:18px;min-width:0}
+.top{display:flex;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:15px;background:#fff;font-size:12px;font-weight:600;color:#3d464d}
+.chip b{width:8px;height:8px;border-radius:4px;background:#b9c2c8}
+.chip.ok b{background:#2f9e6a}.chip.bad b{background:#c8322b}
+.go{margin-left:auto;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 18px;border-radius:18px;background:#16191c;color:#fff;font-weight:600}
+.go:hover{background:#2a2f34}
+h1{margin:6px 0 0;font-size:24px;font-weight:600;letter-spacing:-.03em}
+.lead{margin:2px 0 0;color:#5b656d}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;flex:1;min-height:420px}
+.card{position:relative;display:flex;flex-direction:column;padding:24px;border-radius:24px;background:#fff;border:1px solid transparent;transition:border-color .15s,transform .15s}
+a.card:hover{border-color:#cfd6db;transform:translateY(-2px)}
+.card h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.02em}
+.card .sub{margin:3px 0 0;color:#5b656d;font-size:13px}
+.num{position:absolute;right:22px;top:20px;color:#b9c2c8;font-size:13px;font-weight:600}
+.art{flex:1;display:grid;place-items:center;min-height:220px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tag{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:12px;background:#eceff1;color:#3d464d;font-size:12px;font-weight:600}
+.tag.blue{background:#e1eef4;color:#1f6f93}.tag.amber{background:#fbe6da;color:#9a4a1c}
+.angles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.angles div{padding:8px 6px;border-radius:12px;background:#f3f5f6;text-align:center;font-size:12px;color:#5b656d}
+.angles strong{display:block;color:#16191c;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.cta{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:#1f6f93;font-weight:600}
+.card.soon{background:#f8f9fa}
+.card.soon .cta{color:#9aa4ab}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}.side{flex-direction:row;flex-wrap:wrap;align-items:center}.side small{display:none}.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<aside class="side" aria-label="메뉴">
+<div class="brand"><i aria-hidden="true"></i>Getting in Touch</div>
+<a class="nav on" href="home.html">시작</a>
+<a class="nav" href="mapping.html">사물 맵핑</a>
+<a class="nav" href="index.html">시뮬레이터</a>
+<a class="nav" href="behaviors.html">행동 고르기</a>
+<a class="nav" href="remote.html">현장 조종기</a>
+<small id="links">태블릿 주소를 불러오는 중…</small>
+</aside>
+
+<main class="main">
+<div class="top">
+<span class="chip" id="piChip"><b></b><span>파이 확인 중</span></span>
+<span class="chip" id="camChip"><b></b><span>카메라 확인 중</span></span>
+<a class="go" href="index.html">시뮬레이터 열기 <span aria-hidden="true">→</span></a>
+</div>
+<div>
+<h1>시작하기 전에 맞춰 주세요</h1>
+<p class="lead">사물 위치를 먼저 잡아 두면, 시뮬레이터와 조종기가 그 각도로 스피커를 돌려요.</p>
+</div>
+
+<div class="cards">
+<a class="card" href="mapping.html">
+<span class="num">01</span>
+<h2>사물 맵핑</h2>
+<p class="sub">스피커 · 서보 각도로 사물 위치 잡기</p>
+<div class="art" aria-hidden="true">
+<svg width="300" height="200" viewBox="0 0 300 200">
+<defs><radialGradient id="g1" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe4e7"/></radialGradient></defs>
+<ellipse cx="150" cy="182" rx="120" ry="10" fill="#eceff1"/>
+<path d="M150 40 L60 150" stroke="#8fd0ec" stroke-width="2" stroke-dasharray="4 5"/>
+<path d="M150 40 L120 150" stroke="#8fd0ec" stroke-width="2" stroke-dasharray="4 5"/>
+<path d="M150 40 L190 150" stroke="#f2c14e" stroke-width="3"/>
+<path d="M150 40 L250 150" stroke="#8fd0ec" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="44" y="140" width="34" height="38" rx="6" fill="#f3f5f6" stroke="#c9d1d6"/>
+<path d="M106 150 h28 l-4 28 h-20 z" fill="#e8ebed" stroke="#c9d1d6"/><path d="M120 150 q-10 -22 4 -30 q2 14 -4 30" fill="#7fb38a"/>
+<rect x="178" y="136" width="24" height="42" rx="5" fill="#2b3238"/><rect x="186" y="124" width="3" height="16" fill="#b9c2c8"/>
+<circle cx="250" cy="160" r="17" fill="#f3f5f6" stroke="#c9d1d6"/><path d="M250 150 v10 l7 4" stroke="#8a959c" stroke-width="2" fill="none"/>
+<rect x="190" y="126" width="24" height="56" rx="8" fill="none" stroke="#f2c14e" stroke-width="2" stroke-dasharray="5 4" transform="translate(-12 -2)"/>
+<ellipse cx="150" cy="40" rx="30" ry="28" fill="url(#g1)" stroke="#d3d9dd"/>
+<ellipse cx="146" cy="42" rx="17" ry="18" fill="#16191c"/>
+<circle cx="140" cy="40" r="2.6" fill="#fff"/><circle cx="152" cy="40" r="2.6" fill="#fff"/>
+</svg>
+</div>
+<div class="angles" id="angles">
+<div>화분<strong>—</strong></div><div>캘린더<strong>—</strong></div><div>텀블러<strong>—</strong></div><div>알람시계<strong>—</strong></div>
+</div>
+<div class="foot"><span class="tag blue">Speaker</span><span class="tag">Servo</span><span class="tag">Camera</span><span class="cta">맵핑하기 <span aria-hidden="true">→</span></span></div>
+</a>
+
+<a class="card" href="projector.html" target="_blank">
+<span class="num">02</span>
+<h2>GUI</h2>
+<p class="sub">빔프로젝터 출력 창 · 이 창을 빔프 화면으로 옮겨 클릭</p>
+<div class="art" aria-hidden="true">
+<svg width="300" height="200" viewBox="0 0 300 200">
+<ellipse cx="150" cy="182" rx="120" ry="10" fill="#eceff1"/>
+<path d="M78 58 L190 120 L250 120 L120 46 Z" fill="#fff4d6" opacity=".9"/>
+<rect x="40" y="40" width="64" height="36" rx="10" fill="#2b3238"/><circle cx="92" cy="58" r="10" fill="#f2c14e"/><circle cx="92" cy="58" r="5" fill="#fff4d6"/>
+<rect x="188" y="110" width="66" height="68" rx="12" fill="#f3f5f6" stroke="#c9d1d6"/>
+<circle cx="210" cy="136" r="8" fill="#fff" stroke="#16191c" stroke-width="2"/><circle cx="232" cy="136" r="8" fill="#fff" stroke="#16191c" stroke-width="2"/>
+<circle cx="212" cy="138" r="3.4" fill="#16191c"/><circle cx="234" cy="138" r="3.4" fill="#16191c"/>
+<path d="M212 158 q10 7 20 0" stroke="#16191c" stroke-width="2" fill="none"/>
+</svg>
+</div>
+<div class="foot"><span class="tag amber">Projector</span><span class="tag">Video</span><span class="cta">출력 창 열기 <span aria-hidden="true">→</span></span></div>
+</a>
+</div>
+</main>
+</div>
+
+<script>
+const ORDER = [['pot', '화분'], ['cal', '캘린더'], ['tum', '텀블러'], ['alm', '알람시계']];
+const fmt = (d) => typeof d === 'number' ? (d < 0 ? '−' : '') + Math.abs(Math.round(d)) + '°' : '—';
+function chip(id, ok, text) {
+  const el = document.getElementById(id);
+  el.className = 'chip ' + (ok === null ? '' : ok ? 'ok' : 'bad');
+  el.querySelector('span').textContent = text;
+}
+async function refresh() {
+  try {
+    const cfg = await (await fetch('robot_config.json', { cache: 'no-store' })).json();
+    const az = cfg.az || {};
+    document.getElementById('angles').innerHTML = ORDER.map(([k, n]) => `<div>${n}<strong>${fmt(az[k])}</strong></div>`).join('');
+  } catch (e) { /* 아직 저장한 값이 없음 */ }
+  try {
+    const info = await (await fetch('api/info', { cache: 'no-store' })).json();
+    const pi = info.pi || {};
+    chip('piChip', !!pi.ok, pi.ok ? '파이 연결됨' + (pi.deg != null ? ' · ' + fmt(pi.deg) : '') : '파이 응답 없음');
+    if (info.ips && info.ips.length) document.getElementById('links').textContent = '태블릿: ' + info.ips[0] + ':' + info.port + '/remote.html';
+  } catch (e) { chip('piChip', false, '서버 연결 안 됨'); }
+}
+async function camCheck() {
+  try {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), 4000);
+    const r = await fetch('cam/speaker', { signal: c.signal }); const rd = r.body.getReader();
+    let n = 0; while (n < 2000) { const { value, done } = await rd.read(); if (done) break; n += value.length; }
+    clearTimeout(t); c.abort(); chip('camChip', n >= 2000, n >= 2000 ? '카메라 실시간' : '카메라 영상 없음');
+  } catch (e) { chip('camChip', false, '카메라 영상 없음'); }
+}
+refresh(); camCheck(); setInterval(refresh, 3000); setInterval(camCheck, 15000);
+</script>
+</body>
+</html>

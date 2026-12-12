@@ -83,6 +83,8 @@ class ScenarioConsole(SetupWorkflowUI):
         self.selected_index = 0
         self._loading = False
         self._events = queue.Queue()
+        from robot_bridge import RobotBridge
+        self.robot = RobotBridge()
         self._photos = {}
         self._last_preview = 0.
         self._last_targets = None
@@ -633,6 +635,7 @@ class ScenarioConsole(SetupWorkflowUI):
             self._camera_was_active = self.runtime.active
             self.player.tick()
             frames = self.player.frames()
+            frames = self.robot.apply(frames)  # 로봇 시뮬레이터 버튼 영상 (robot_bridge.py)
             if self.player.status == 'error': self.output_var.set(False)
             if self.runtime.surface_active:
                 self.runtime.render_surface()
