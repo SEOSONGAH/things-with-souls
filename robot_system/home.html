@@ -62,6 +62,7 @@ a.card:hover{border-color:#cfd6db;transform:translateY(-2px)}
 <div class="top">
 <span class="chip" id="piChip"><b></b><span>파이 확인 중</span></span>
 <span class="chip" id="camChip"><b></b><span>카메라 확인 중</span></span>
+<span class="chip" id="beamChip"><b></b><span>투사 작업실 확인 중</span></span>
 <a class="go" href="index.html">시뮬레이터 열기 <span aria-hidden="true">→</span></a>
 </div>
 <div>
@@ -98,10 +99,10 @@ a.card:hover{border-color:#cfd6db;transform:translateY(-2px)}
 <div class="foot"><span class="tag blue">Speaker</span><span class="tag">Servo</span><span class="tag">Camera</span><span class="cta">맵핑하기 <span aria-hidden="true">→</span></span></div>
 </a>
 
-<a class="card" href="projector.html" target="_blank">
+<div class="card" id="beamCard" style="cursor: default">
 <span class="num">02</span>
 <h2>GUI</h2>
-<p class="sub">빔프로젝터 출력 창 · 이 창을 빔프 화면으로 옮겨 클릭</p>
+<p class="sub">빔 출력은 팀원 「테이블 투사 작업실」이 맡아요 · 이 웹 창은 노트북 화면에 두세요</p>
 <div class="art" aria-hidden="true">
 <svg width="300" height="200" viewBox="0 0 300 200">
 <ellipse cx="150" cy="182" rx="120" ry="10" fill="#eceff1"/>
@@ -113,8 +114,8 @@ a.card:hover{border-color:#cfd6db;transform:translateY(-2px)}
 <path d="M212 158 q10 7 20 0" stroke="#16191c" stroke-width="2" fill="none"/>
 </svg>
 </div>
-<div class="foot"><span class="tag amber">Projector</span><span class="tag">Video</span><span class="cta">출력 창 열기 <span aria-hidden="true">→</span></span></div>
-</a>
+<div class="foot"><span class="tag amber">Projector</span><span class="tag">Video</span><span class="cta" id="beamCta">작업실 확인 중</span></div>
+</div>
 </div>
 </main>
 </div>
@@ -137,6 +138,8 @@ async function refresh() {
     const info = await (await fetch('api/info', { cache: 'no-store' })).json();
     const pi = info.pi || {};
     chip('piChip', !!pi.ok, pi.ok ? '파이 연결됨' + (pi.deg != null ? ' · ' + fmt(pi.deg) : '') : '파이 응답 없음');
+    chip('beamChip', !!info.beam, info.beam ? '투사 작업실 연결됨' : '투사 작업실 꺼짐');
+    document.getElementById('beamCta').textContent = info.beam ? '연결됨 · 시뮬 버튼이 빔으로 나가요' : '작업실을 켜고 5단계 「실제 사물에 투사」 체크';
     if (info.ips && info.ips.length) document.getElementById('links').textContent = '태블릿: ' + info.ips[0] + ':' + info.port + '/remote.html';
   } catch (e) { chip('piChip', false, '서버 연결 안 됨'); }
 }

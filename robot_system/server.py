@@ -167,6 +167,18 @@ BEAM_ADDR = ("127.0.0.1", 7010)  # 팀원 투사 작업실(robot_bridge.py)이 �
 _beam_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 
+def beam_alive():
+    """투사 작업실이 7010을 열고 있으면 True (포트를 잠깐 잡아 보고 바로 놓음)."""
+    t = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        t.bind(BEAM_ADDR)
+        return False
+    except OSError:
+        return True
+    finally:
+        t.close()
+
+
 def beam_send(m):
     """우리 버튼(영상 재생/정지 등)을 팀원 투사 작업실로 보낸다. 영상 경로는 절대 경로로 바꿔서."""
     try:
@@ -456,7 +468,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/api/info":
-            body = json.dumps({"ips": lan_ips(), "port": self.server.server_address[1], "pi": bridge.status}).encode()
+            body = json.dumps({"ips": lan_ips(), "port": self.server.server_address[1], "pi": bridge.status, "beam": beam_alive()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
