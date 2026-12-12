@@ -148,6 +148,7 @@ class RobotBridge:
         self.active = {}   # role -> Clip (우리 시나리오/표정 영상)
         self.idle = {}     # role -> Clip (기본 깜박임 눈)
         self.scene = 1
+        self.plant_awake = False  # 시나리오 1: 화분 영상이 한 번 나온 뒤부터 화분 눈을 켠다
         self.sock = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -184,7 +185,7 @@ class RobotBridge:
 
     def handle(self, m):
         if m.get('type') == 'scene':
-            self.scene = int(m.get('scene') or 1); return
+            self.scene = int(m.get('scene') or 1); self.plant_awake = False; return
         if m.get('type') != 'video':
             return
         act = m.get('action')
@@ -204,6 +205,7 @@ class RobotBridge:
                     self.active[role] = c
                 return
             self.active[role] = Clip(path, bool(m.get('loop')), self.size, Audio(path))
+            if role == 'plant': self.plant_awake = True
         elif act == 'pause':
             for c in self.active.values(): c.pause()
         elif act == 'loop':
@@ -225,7 +227,7 @@ class RobotBridge:
                 elif f is not None:
                     out[role] = f
                     continue
-            if role == 'plant' and self.scene == 1:
+            if role == 'plant' and self.scene == 1 and not self.plant_awake:
                 out[role] = np.zeros((self.size, self.size, 3), np.uint8)
                 continue
             idle = self._idle_clip(role)
