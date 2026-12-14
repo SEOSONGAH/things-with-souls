@@ -168,7 +168,6 @@ class RobotBridge:
         self.active = {}   # role -> Clip (우리 시나리오/표정 영상)
         self.idle = {}     # role -> Clip (기본 깜박임 눈)
         self.scene = 1
-        self.plant_awake = False
         self.sock = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -205,9 +204,7 @@ class RobotBridge:
 
     def handle(self, m):
         if m.get('type') == 'scene':
-            self.scene = int(m.get('scene') or 1)
-            self.plant_awake = False
-            return
+            self.scene = int(m.get('scene') or 1); return
         if m.get('type') != 'video':
             return
         act = m.get('action')
@@ -221,8 +218,6 @@ class RobotBridge:
             if not clip.still:
                 clip.audio = Audio(path)
                 clip.t0 = time.perf_counter()
-                if role == 'plant':
-                    self.plant_awake = True
             self.active[role] = clip
         elif act == 'pause':
             for c in self.active.values(): c.pause()
@@ -261,7 +256,7 @@ class RobotBridge:
                     continue
             if not show_idle:
                 continue
-            if role == 'plant' and self.scene == 1 and not self.plant_awake:
+            if role == 'plant' and self.scene == 1:
                 out[role] = np.zeros((self.size, self.size, 3), np.uint8)
                 continue
             idle = self._idle_clip(role)

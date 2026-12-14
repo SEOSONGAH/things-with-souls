@@ -168,18 +168,6 @@ BEAM_ADDR = ("127.0.0.1", 7010)  # 팀원 투사 작업실(robot_bridge.py)이 �
 _beam_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 
-def beam_alive():
-    """투사 작업실이 7010을 열고 있으면 True (포트를 잠깐 잡아 보고 바로 놓음)."""
-    t = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        t.bind(BEAM_ADDR)
-        return False
-    except OSError:
-        return True
-    finally:
-        t.close()
-
-
 def beam_send(m):
     """우리 버튼(영상 재생/정지 등)을 팀원 투사 작업실로 보낸다. 영상 경로는 절대 경로로 바꿔서."""
     try:
@@ -410,9 +398,7 @@ def list_videos():
             obj = next((k for k, ws in OBJ_WORDS if any(w in low for w in ws)), None)
             objname = {"pot": "화분", "cal": "캘린더", "tum": "텀블러", "alm": "알람시계"}.get(obj, "")
             m = re.match(r"\s*\[?\s*s\s*(\d+)(?:\s*-\s*(\d+)\s*([lr])?)?\s*\]?", stem, re.I)
-            if stem == "[시나리오1]캘린더_1":
-                scen, sub, side, title = 1, 4, "", "S1-4 캘린더"
-            elif m:
+            if m:
                 scen, sub, side = int(m.group(1)), int(m.group(2)) if m.group(2) else 999, (m.group(3) or "").upper()
                 tag = "S%d" % scen + ("-%d%s" % (sub, side) if sub != 999 else "")
                 title = (tag + " " + objname).strip()
@@ -484,8 +470,7 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/info":
             host, port = self.server.server_address
-            body = json.dumps({"ips": [] if host == "127.0.0.1" else lan_ips(), "port": port,
-                               "pi": bridge.status, "beam": bool(bridge.status.get("workbench")) or beam_alive()}).encode()
+            body = json.dumps({"ips": [] if host == "127.0.0.1" else lan_ips(), "port": port, "pi": bridge.status}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

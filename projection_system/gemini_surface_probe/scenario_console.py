@@ -682,8 +682,7 @@ class ScenarioConsole(SetupWorkflowUI):
                     if role in self.robot.active:
                         self.preview_status[role].set('시뮬레이터 · 선택한 표정/영상')
                         continue
-                    sleeping = role == 'plant' and self.robot.scene == 1 and not self.robot.plant_awake
-                    if show_idle and self.robot.idle.get(role) and not sleeping:
+                    if show_idle and self.robot.idle.get(role) and not (role == 'plant' and self.robot.scene == 1):
                         self.preview_status[role].set('시뮬레이터 · 대기 표정')
                         continue
                     cue = self.player.current_cue

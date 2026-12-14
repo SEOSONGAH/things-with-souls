@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import robot_frames
-from robot_bridge import Clip, RobotBridge
+from robot_bridge import Clip
 from scenario_console import FRAME_PERIOD, next_frame_tick
 
 
@@ -69,22 +69,6 @@ class PlaybackTests(unittest.TestCase):
         clip.elapsed = lambda: 23.
         np.testing.assert_array_equal(clip.frame(), blue[..., ::-1])
         self.assertFalse(clip.done)
-
-    def test_plant_wakes_after_movie_and_resets_on_scene_selection(self):
-        with patch('robot_bridge.socket.socket'), patch.object(RobotBridge, '_load_scene'):
-            bridge = RobotBridge(size=4)
-        bridge.sock = None
-        self.addCleanup(bridge.close)
-        idle = self.cached_clip(loop=True)
-        idle.elapsed = lambda: 1 / 24
-        bridge.idle = dict(plant=idle, calendar=None, clock=None, tumbler=None)
-        self.assertFalse(bridge.apply({})['plant'].any())
-        with patch('robot_bridge.Audio'):
-            bridge.handle(dict(type='video', action='play', path=str(self.root / '장면.mp4'), obj='pot'))
-        bridge.stop()
-        self.assertTrue(bridge.apply({})['plant'].any())
-        bridge.handle(dict(type='scene', scene=1))
-        self.assertFalse(bridge.apply({})['plant'].any())
 
     def test_rendering_time_is_inside_the_24fps_budget(self):
         at, delay = next_frame_tick(1., 1.030)

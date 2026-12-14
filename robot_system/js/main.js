@@ -45,8 +45,7 @@ class Host extends MainLogic {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); this.calJog(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey ? 5 : 1); }
       else if (e.key === 'Enter') { e.preventDefault(); this.calSave(); }
     });
-    const pollInfo = () => fetch('/api/info').then((r) => r.json()).then((j) => this.setState({ ips: j.ips || [], port: j.port, beam: !!j.beam })).catch(() => this.setState({ beam: false }));
-    pollInfo(); setInterval(pollInfo, 3000);
+    fetch('/api/info').then((r) => r.json()).then((j) => this.setState({ ips: j.ips || [], port: j.port })).catch(() => {});
     // 카메라
     this.spkTry = 0; this.cvs = {};
     this.spkCanvas = (n) => { this.cvs.big = n; }; this.pipCanvas = (n) => { this.cvs.pip = n; };
@@ -135,7 +134,7 @@ class Host extends MainLogic {
     const info = this.link.info || {};
     const sent = this.link.send({ type: 'video', action: 'play', src: item.src, file: item.file, obj, loop: !!this.state.scenLoop });
     if (!sent) return say('서버 연결을 확인하고 다시 눌러 주세요.');
-    say(info.workbench || this.state.beam ? '투사 작업실로 전송 · ' + item.title :
+    say(info.workbench ? '투사 작업실로 전송 · ' + item.title :
         info.outputs ? '재생: ' + item.title : '재생 전송 · 투사 작업실 또는 빔 화면을 확인하세요.');
   }
   pauseVideo() { this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'pause' }); this.setState({ scenMsg: '정지 · 그 장면에서 멈춤' }); }
@@ -311,7 +310,7 @@ class Host extends MainLogic {
     v.beamCalib = !!s.beamCalib; v.toggleBeamCalib = () => { const on = !s.beamCalib; this.link.send({ type: 'video', action: 'calib', on, obj: s.obj }); this.setState({ beamCalib: on, scenMsg: on ? '빔 화면에서 ' + NAME[s.obj] + ' 네 모서리를 맞춰 주세요' : '빔 맞추기 끝 · 저장됨' }); };
     v.scenMsg = s.scenMsg; v.stopVideo = () => this.stopVideo(); v.pauseVideo = () => this.pauseVideo(); v.scenLoop = !!s.scenLoop; v.toggleLoop = () => this.setLoop(!s.scenLoop); v.reloadVideos = () => this.loadVideos();
     v.outputs = pi.outputs || 0;
-    v.beam = !!(pi.workbench || s.beam);
+    v.workbench = !!pi.workbench;
         return v;
   }
 
@@ -436,13 +435,14 @@ ${g.items.length ? g.items.map((x) => html`<button type="button" onClick=${x.pla
 <button type="button" onClick=${v.toggleLoop} aria-pressed=${v.scenLoop} style=${`min-height: 40px; border: 0; border-radius: 12px; background: ${v.scenLoop ? '#16191c' : '#eceff1'}; color: ${v.scenLoop ? '#fff' : '#16191c'}; font-size: 13px; font-weight: 600`}>반복 재생 ${v.scenLoop ? '켜짐' : '꺼짐'}</button>
 <button type="button" onClick=${v.pauseVideo} style="min-height: 40px; border: 0; border-radius: 12px; background: #eceff1; font-size: 13px; font-weight: 600">❚❚ 정지</button>
 </div>
+<button type="button" onClick=${v.toggleBeamCalib} aria-pressed=${v.beamCalib} style=${`min-height: 40px; border: 0; border-radius: 12px; background: ${v.beamCalib ? '#f2c14e' : '#eceff1'}; color: #16191c; font-size: 13px; font-weight: 600`}>${v.beamCalib ? '빔 맞추기 끝내기' : '빔 맞추기 · 사물 앞면에 영상 위치 잡기'}</button>
 <div role="group" aria-label="재생 시작" style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 4px; border-radius: 13px; background: #eceff1">
 ${[[0, '바로 재생'], [2, '2초 뒤']].map((d) => html`<button type="button" onClick=${v.setDelay(d[0])} aria-pressed=${v.scenDelay === d[0]} style=${`min-height: 32px; padding: 0; border: 0; border-radius: 10px; background: ${v.scenDelay === d[0] ? '#fff' : 'transparent'}; font-size: 13px; font-weight: 600`}>${d[1]}</button>`)}
 </div>
 <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px"><span><span style="display: block; font-weight: 600">사물 쪽으로 돌린 뒤 재생</span><span style="display: block; color: #5b656d; font-size: 12px">고른 사물 위치로 스피커를 먼저 돌려요</span></span><input type="checkbox" checked=${v.scenTurn} onChange=${v.toggleTurn} style="width: 20px; height: 20px; accent-color: #1f6f93" /></label>
 <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5b656d">
-<span style="flex: 1; min-width: 0">${v.scenMsg || ''}</span>
-<span style=${`flex: none; font-weight: 600; color: ${v.beam ? '#2e7d32' : '#b3261e'}`}>${v.beam ? '● 투사 작업실 연결됨' : '● 투사 작업실 꺼짐'}</span>
+<span style="flex: 1; min-width: 0">${v.scenMsg || (v.workbench ? '투사 작업실 연결됨 · 5번 탭에서 미리보기' : v.outputs ? '빔프로젝터 화면 연결됨' : '투사 작업실 또는 빔 화면을 열어 주세요.')}</span>
+<a href="projector.html" target="_blank" style="flex: none; color: #1f6f93; font-weight: 600; text-decoration: none">출력 창 열기</a>
 <button type="button" onClick=${v.stopVideo} title="빔 화면을 검게 비워요" style="flex: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: #eceff1; font-size: 12px; font-weight: 600">화면 끄기</button>
 </div>
 </div>

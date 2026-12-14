@@ -1,0 +1,105 @@
+{
+  "schema": "gemini_projector_calibration",
+  "version": 1,
+  "camera_size": [
+    1280,
+    720
+  ],
+  "projector_size": [
+    1280,
+    720
+  ],
+  "homography_camera_to_projector": [
+    [
+      2.6647559207756895,
+      0.13120359288321123,
+      -0.8477379817328442
+    ],
+    [
+      0.018121699388728294,
+      2.9321985693993016,
+      -0.8999743018517298
+    ],
+    [
+      0.120811329258192,
+      0.33853695041280074,
+      1.0
+    ]
+  ],
+  "coords_top_left": true,
+  "source_points_uv": [
+    [
+      0.36591086786551996,
+      0.36439499304589706
+    ],
+    [
+      0.6849100860046912,
+      0.36439499304589706
+    ],
+    [
+      0.7044566067240031,
+      0.6842837273991655
+    ],
+    [
+      0.3565285379202502,
+      0.6731571627260083
+    ]
+  ],
+  "projector_points_uv": [
+    [
+      0.15,
+      0.15
+    ],
+    [
+      0.85,
+      0.15
+    ],
+    [
+      0.85,
+      0.85
+    ],
+    [
+      0.15,
+      0.85
+    ]
+  ],
+  "method": "manual_four_point_planar",
+  "created_at": "2026-12-12T21:30:13.521930+00:00",
+  "quality": {
+    "linear_system_condition": 97.83893973267446,
+    "source_area_fraction": 0.1047878373338002,
+    "fit_max_error_projector_px": 2.8399504969911504e-13,
+    "accuracy_verified": false
+  },
+  "limitations": "Manual four-point fit on one fixed plane only. Fit residual is not physical accuracy. Curved objects, surfaces at another height, lens distortion, moved cameras/projectors and changed projector scaling/keystone require further calibration.",
+  "marker_box_uv": [
+    0.15,
+    0.15,
+    0.85,
+    0.85
+  ],
+  "camera": {
+    "source": "Orbbec Gemini 2 RGB",
+    "device_name": "Orbbec Gemini 2",
+    "firmware": "1.4.92",
+    "connection": "USB3.0",
+    "sdk_version": "2.5.5",
+    "enabled_streams": [
+      "color"
+    ],
+    "depth_used": false,
+    "color_profile": {
+      "width": 1280,
+      "height": 720,
+      "fps": 30,
+      "format": "OBFormat.RGB"
+    },
+    "image_coordinates": "u right, v down; pixels in the original color frame",
+    "warmup_frames_configured": 30,
+    "warmup_frames_discarded": 30,
+    "color_frame_index": 104,
+    "color_timestamp_ms": 0.0
+  },
+  "camera_image": "calibration_ef5956e653c4_camera.png",
+  "review_image": "calibration_ef5956e653c4_review.png"
+}

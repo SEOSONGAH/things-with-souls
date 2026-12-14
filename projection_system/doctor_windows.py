@@ -45,7 +45,7 @@ def constraint_versions(path):
     return versions
 
 
-def inspect_installation(project_path=None, models_dir=None):
+def inspect_installation(project_path=None, models_dir=None, *, scenario_pc=False):
     checks = []
 
     def record(status, name, detail):
@@ -98,17 +98,35 @@ def inspect_installation(project_path=None, models_dir=None):
     def inspect_sdk():
         # The native SDK prints a loader banner. Capture it in a subprocess so
         # --json stdout remains machine-readable, without opening any device.
-        script = ('import pyorbbecsdk as sdk; '
-                  'assert hasattr(sdk.Config, "disable_all_stream"), "Unsupported Orbbec SDK v2 API"; '
-                  'print("SDK_MODULE_OK")')
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1')
-        result = subprocess.run([sys.executable, '-X', 'utf8', '-c', script],
+        # Validate the base 2.1.3 package above, then check the same RGB module
+        # that start_pc.cmd puts first on the camera workers' import path.
+        if scenario_pc:
+            env['PYTHONPATH'] = str(ROOT / '.runtime' / 'orbbec-2.0.15')
+        script = """
+import os, sys
+from pathlib import Path
+from importlib import metadata, util
+if sys.argv[1] == 'scenario':
+    folder = Path(os.environ['PYTHONPATH']).resolve()
+    spec = util.find_spec('pyorbbecsdk')
+    if (spec is None or not spec.origin or not Path(spec.origin).resolve().is_relative_to(folder)
+            or metadata.version('pyorbbecsdk2') != '2.0.15'):
+        raise RuntimeError('Missing scenario RGB SDK 2.0.15. Run setup_pc.cmd.')
+import pyorbbecsdk as sdk
+if not hasattr(sdk.Config, 'disable_all_stream'):
+    raise RuntimeError('Unsupported Orbbec SDK v2 API')
+print('SDK_MODULE_OK')
+"""
+        result = subprocess.run([sys.executable, '-P', '-X', 'utf8', '-c', script,
+                                 'scenario' if scenario_pc else 'default'],
                                 capture_output=True, text=True, encoding='utf-8', errors='replace',
                                 timeout=30, env=env,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         if result.returncode or 'SDK_MODULE_OK' not in result.stdout:
             raise RuntimeError((result.stderr or result.stdout or 'Native SDK import failed.')[-2000:])
-        return 'Orbbec SDK v2 module loaded; no Context/Pipeline/device opened'
+        sdk_name = 'Scenario RGB SDK 2.0.15' if scenario_pc else 'Orbbec SDK v2'
+        return f'{sdk_name} module loaded; no Context/Pipeline/device opened'
     attempt('Import pyorbbecsdk', inspect_sdk)
 
     # Ultralytics creates configuration on import; avoid importing it here.
@@ -201,9 +219,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', type=Path, help='Read a specific existing project without changing it')
     parser.add_argument('--models-dir', type=Path, help='Read model weights from another existing directory')
+    parser.add_argument('--scenario-pc', action='store_true', help='Check the additional RGB SDK used by start_pc.cmd')
     parser.add_argument('--json', action='store_true', help='Print the report as JSON to stdout; no report file is created')
     args = parser.parse_args(argv)
-    report = inspect_installation(args.project, args.models_dir)
+    report = inspect_installation(args.project, args.models_dir, scenario_pc=args.scenario_pc)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
