@@ -168,7 +168,7 @@ class ScenarioPlayer:
     for one video duration, still/temporary content for ``duration_s``.
     All transport pauses freeze video, voice, and the timer.
     """
-    def __init__(self, project, project_path, audio=None, clock=time.monotonic):
+    def __init__(self, project, project_path, audio=None, clock=time.perf_counter):
         self.project, self.project_path = project, Path(project_path)
         self.audio = PygameAudio() if audio is None else audio
         self.clock = clock

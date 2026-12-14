@@ -24,11 +24,16 @@ class Host extends MainLogic {
     super(props);
     // 실제 시스템 기본값: 목소리 켜기
     const keep = (k, d) => { try { const v = localStorage.getItem('gt.' + k); return v == null ? d : v === '1'; } catch (e) { return d; } };
-    // 새로고침/재시작해도 '실물 따라 움직임'과 카메라 보기를 그대로 유지
-    this.state = Object.assign(this.state, { voice: true, off: false, hw: keep('hw', false), net: 0, camView: MAP, spkFail: false, depUrlDraft: '' });
+    // 서버를 다시 열 때에는 항상 화면만 모드에서 시작한다.
+    this.state = Object.assign(this.state, { voice: true, off: false, hw: false, net: 0, camView: MAP, spkFail: false, depUrlDraft: '' });
     this.sent = { key: '', at: 0 }; this.lastState = 0; this.lastEyes = '';
     this.link = new Link('host', (m) => this.onCmd(m));
-    this.link.watch(() => this.setState({ net: Date.now() }));
+    this.link.watch((link) => {
+      if (this.state.hw && (!link.up || !link.info.ok)) {
+        this.sent.key = '';
+        this.setState({ hw: false, net: Date.now() });
+      } else this.setState({ net: Date.now() });
+    });
     // 시나리오 영상 (videos/ 폴더)
     this.state.videos = []; this.state.scenMsg = ''; this.state.scenTab = 1;
     this.state.scenDelay = (() => { try { return +(localStorage.getItem('gt.delay') || 0); } catch (e) { return 0; } })();
@@ -127,13 +132,16 @@ class Host extends MainLogic {
     if (s.scenDelay > 0) {
       for (let k = s.scenDelay; k > 0; k--) { say(k + '초 뒤 재생'); await new Promise((r) => setTimeout(r, 1000)); if (token !== this.playToken) return; }
     }
-    this.link.send({ type: 'video', action: 'play', src: item.src, file: item.file, obj, loop: !!this.state.scenLoop });
-    say(this.state.beam ? '재생: ' + item.title : '재생 보냄 · 투사 작업실이 꺼져 있어요');
+    const info = this.link.info || {};
+    const sent = this.link.send({ type: 'video', action: 'play', src: item.src, file: item.file, obj, loop: !!this.state.scenLoop });
+    if (!sent) return say('서버 연결을 확인하고 다시 눌러 주세요.');
+    say(info.workbench || this.state.beam ? '투사 작업실로 전송 · ' + item.title :
+        info.outputs ? '재생: ' + item.title : '재생 전송 · 투사 작업실 또는 빔 화면을 확인하세요.');
   }
   pauseVideo() { this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'pause' }); this.setState({ scenMsg: '정지 · 그 장면에서 멈춤' }); }
   setLoop(on) { try { localStorage.setItem('gt.loop', on ? '1' : '0'); } catch (e) {} this.setState({ scenLoop: on }); this.link.send({ type: 'video', action: 'loop', loop: on }); }
   stopVideo() { this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'stop' }); this.setState({ scenMsg: '화면 끔' }); }
-  calGo(deg) { if (deg == null || !this.R) return; if (!this.state.hw) this.setState({ hw: true }); this.sent.key = ''; this.goLive(Math.max(-this.R.LIMIT, Math.min(this.R.LIMIT, Math.round(deg * 2) / 2))); }
+  calGo(deg) { if (deg == null || !this.R) return; if (!this.state.hw && this.link.info.ok) this.setState({ hw: true }); this.sent.key = ''; this.goLive(Math.max(-this.R.LIMIT, Math.min(this.R.LIMIT, Math.round(deg * 2) / 2))); }
   calJog(dir, step) { // dir -1: 화면 왼쪽으로, +1: 오른쪽으로
     const base = this.state.live ? this.want : this.deg;
     const a = this.degAtFrac(0.4), b = this.degAtFrac(0.5), lsign = a != null && b != null && a !== b ? Math.sign(a - b) : -1;
@@ -171,10 +179,10 @@ class Host extends MainLogic {
     if (!this.R || !this.clip) return;
     const s = this.state, R = this.R, now = performance.now(), tg = this.target();
     // 서보 명령 (바뀔 때 + 2초마다 다시)
-    if (s.hw) {
+    if (s.hw && this.link.info.ok) {
       const us = R.usOf(tg), key = s.off ? 'off' : us + '/' + s.speed;
       if (key !== this.sent.key || now - this.sent.at > 2000) {
-        this.link.send(s.off ? { type: 'servo', off: true } : { type: 'servo', us, deg: Math.round(tg * 10) / 10, speed: s.speed });
+        this.link.send(s.off ? { type: 'servo', off: true } : { type: 'servo', controlId: this.link.info.controlId, us, deg: Math.round(tg * 10) / 10, speed: s.speed });
         this.sent = { key, at: now };
       }
     }
@@ -214,14 +222,17 @@ class Host extends MainLogic {
   renderVals() {
     const v = super.renderVals(), s = this.state, L = this.link, pi = L.info || {};
     const tabs = (L.info.remotes || 0);
-    v.netDot = !L.up ? '#b9c2c8' : pi.ok ? '#2f9e6a' : '#d08a1f';
+    const checking = pi.enabled == null || pi.checking;
+    v.netDot = !L.up || !pi.enabled || checking ? '#b9c2c8' : pi.ok ? '#2f9e6a' : '#d08a1f';
     v.netText = !L.up ? (location.protocol === 'file:' ? '혼자 보기 (서버 없음)' : '서버 연결 중…')
-      : !pi.enabled ? '실물 없음 · 태블릿 ' + tabs
+      : checking ? '파이 확인 중 · 태블릿 ' + tabs
+      : !pi.enabled ? '파이 연결 꺼짐 · 태블릿 ' + tabs
       : pi.ok ? '실물 연결됨' + (pi.current != null ? ' · ' + pi.deg + '°' : '') + ' · 태블릿 ' + tabs
       : '실물 응답 없음 · 태블릿 ' + tabs;
-    v.netTitle = pi.msg || '';
-    v.hwOn = s.hw; v.toggleHw = () => { this.sent.key = ''; this.setState({ hw: !s.hw }); };
-    v.hwName = s.hw ? '실물 따라 움직임' : '화면만';
+    v.netTitle = pi.enabled === false ? '파이 연결 꺼짐' : pi.msg || '';
+    v.hwOn = !!pi.ok && s.hw;
+    v.toggleHw = () => { if (!pi.ok) return; this.sent.key = ''; this.setState({ hw: !s.hw }); };
+    v.hwName = v.hwOn ? '실물 따라 움직임' : '화면만';
     v.isOff = s.off; v.wake = () => this.setOff(false);
     // 보기 버튼에 "카메라" 추가
     v.views = v.views.map((x) => Object.assign({}, x, { on: x.on && !s.camView, bg: s.camView ? 'transparent' : x.bg, pick: () => { this.setState({ camView: false }); x.pick(); } }));
@@ -232,8 +243,8 @@ class Host extends MainLogic {
     const camOk = L.up && pi.enabled;
     v.spkSrc = camOk ? '/cam/speaker?r=' + this.spkTry : null;
     v.spkLive = camOk && pi.ok && !s.spkFail;
-    v.spkStatus = !L.up ? '서버 없음' : !pi.enabled ? '파이 끔' : !pi.ok ? '파이 응답 없음' : s.spkFail ? '다시 연결 중' : '실시간';
-    v.spkEmpty = !L.up ? '서버(start)를 켜면 보여요' : !pi.enabled ? '서버를 --no-pi 로 켰어요' : '파이 카메라를 기다리는 중…';
+    v.spkStatus = !L.up ? '서버 없음' : checking ? '파이 확인 중' : !pi.enabled ? '파이 연결 꺼짐' : !pi.ok ? '파이 응답 없음' : s.spkFail ? '다시 연결 중' : '실시간';
+    v.spkEmpty = !L.up ? '서버(start)를 켜면 보여요' : pi.enabled === false ? 'PC에서 파이 연결을 꺼 두었어요' : '파이 카메라를 기다리는 중…';
     v.spkLoad = () => { if (s.spkFail) this.setState({ spkFail: false }); };
     v.spkErr = () => { this.setState({ spkFail: true }); clearTimeout(this.spkT); this.spkT = setTimeout(() => { this.spkTry++; this.setState({ spkFail: false }); }, 2500); };
     v.spkCanvas = this.spkCanvas; v.pipCanvas = this.pipCanvas;
@@ -258,7 +269,7 @@ class Host extends MainLogic {
     v.camClick = (e) => { const b = e.currentTarget.getBoundingClientRect(); this.calGo(this.degAtFrac((e.clientX - b.left) / b.width)); };
     v.inv = !!cfg.invert; v.toggleInv = () => this.saveCfg({ invert: !cfg.invert });
     v.trimText = (cfg.trim > 0 ? '+' : cfg.trim < 0 ? '−' : '') + Math.abs(cfg.trim || 0) + 'µs';
-    v.trimBy = (d) => () => { if (!s.hw) this.setState({ hw: true }); this.saveCfg({ trim: (cfg.trim || 0) + d }); };
+    v.trimBy = (d) => () => { if (!s.hw && pi.ok) this.setState({ hw: true }); this.saveCfg({ trim: (cfg.trim || 0) + d }); };
     // 태블릿 주소
     v.showLinks = !!s.showLinks; v.toggleLinks = () => this.setState({ showLinks: !s.showLinks });
     const ip = (s.ips || [])[0], port = s.port || location.port;
@@ -299,8 +310,8 @@ class Host extends MainLogic {
     v.scenTurn = s.scenTurn; v.toggleTurn = () => { try { localStorage.setItem('gt.turn', s.scenTurn ? '0' : '1'); } catch (e) {} this.setState({ scenTurn: !s.scenTurn }); };
     v.beamCalib = !!s.beamCalib; v.toggleBeamCalib = () => { const on = !s.beamCalib; this.link.send({ type: 'video', action: 'calib', on, obj: s.obj }); this.setState({ beamCalib: on, scenMsg: on ? '빔 화면에서 ' + NAME[s.obj] + ' 네 모서리를 맞춰 주세요' : '빔 맞추기 끝 · 저장됨' }); };
     v.scenMsg = s.scenMsg; v.stopVideo = () => this.stopVideo(); v.pauseVideo = () => this.pauseVideo(); v.scenLoop = !!s.scenLoop; v.toggleLoop = () => this.setLoop(!s.scenLoop); v.reloadVideos = () => this.loadVideos();
-    v.outputs = ((this.link.info || {}).outputs) || 0;
-    v.beam = !!s.beam;
+    v.outputs = pi.outputs || 0;
+    v.beam = !!(pi.workbench || s.beam);
         return v;
   }
 

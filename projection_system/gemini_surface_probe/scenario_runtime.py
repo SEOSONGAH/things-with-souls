@@ -68,6 +68,7 @@ class SceneBindings:
     def __init__(self):
         self.bindings = {}
         self._identities = {}
+        self._render_targets = {}
         self.packet = None
         self.generation = 0
 
@@ -106,12 +107,14 @@ class SceneBindings:
         self._identities[role] = (self.packet['session_id'], target_fingerprint(self.packet, target))
 
     def unbind(self, role):
-        self.bindings.pop(role, None)
+        target_id = self.bindings.pop(role, None)
+        self._render_targets.pop(target_id, None)
         self._identities.pop(role, None)
 
     def clear(self):
         self.bindings.clear()
         self._identities.clear()
+        self._render_targets.clear()
         self.packet = None
         self.generation += 1
 
@@ -119,14 +122,14 @@ class SceneBindings:
         if self.packet is None:
             return None
         allowed = set(roles)
-        by_id = {item['id']: item for item in self.targets}
+        packet = deepcopy(self.packet)
+        by_id = {item['id']: item for item in packet_targets(packet)}
         targets = []
         for role, target_id in self.bindings.items():
             if role in allowed and target_id in by_id:
-                target = deepcopy(by_id[target_id])
+                target = by_id[target_id]
                 target['content_id'] = ROLE_SLOTS[role]
                 targets.append(target)
-        packet = deepcopy(self.packet)
         packet.pop('target', None)
         packet.update(version=2, targets=targets)
         return packet
@@ -135,17 +138,20 @@ class SceneBindings:
 def render_roles(scene, frames, width, height, calibration=None, *, enabled=False,
                  profiles=None, margin_px=3, now=None):
     """Render only explicitly bound roles, using the existing final contour clip."""
-    black = np.zeros((height, width, 4), np.uint8)
-    black[..., 3] = 255
-    if not enabled:
-        return black
-    packet = scene.mapped_packet(frames)
+    packet = scene.mapped_packet(frames) if enabled else None
     if packet is None or not packet['targets']:
+        black = np.zeros((height, width, 4), np.uint8)
+        black[..., 3] = 255
         return black
     moment = time.monotonic() if now is None else now
+    # Multiple video frames may share the same held camera sequence. Validate
+    # each mapped snapshot afresh, reusing only per-object rendering caches.
+    # accept() prunes missing IDs; unbind()/clear() retire lost identities.
     state = PacketState()
+    state._target_render_states = scene._render_targets
     if not state.accept(json.dumps(packet).encode('utf-8'), now=moment):
         raise ValueError(state.last_error)
+    scene._render_targets = state._target_render_states
     surfaces = {}
     for role, spec in (profiles or {}).items():
         if role in scene.bindings and role in frames:

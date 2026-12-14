@@ -128,6 +128,20 @@ function chip(id, ok, text) {
   el.className = 'chip ' + (ok === null ? '' : ok ? 'ok' : 'bad');
   el.querySelector('span').textContent = text;
 }
+let cameraEnabled = false;
+let cameraRequest = null;
+function setCameraEnabled(enabled, label) {
+  const wasEnabled = cameraEnabled;
+  cameraEnabled = enabled;
+  if (!enabled) {
+    if (cameraRequest) cameraRequest.abort();
+    cameraRequest = null;
+    chip('camChip', null, label);
+  } else if (!wasEnabled) {
+    chip('camChip', null, '카메라 확인 중');
+    camCheck();
+  }
+}
 async function refresh() {
   try {
     const cfg = await (await fetch('robot_config.json', { cache: 'no-store' })).json();
@@ -135,23 +149,49 @@ async function refresh() {
     document.getElementById('angles').innerHTML = ORDER.map(([k, n]) => `<div>${n}<strong>${fmt(az[k])}</strong></div>`).join('');
   } catch (e) { /* 아직 저장한 값이 없음 */ }
   try {
-    const info = await (await fetch('api/info', { cache: 'no-store' })).json();
-    const pi = info.pi || {};
-    chip('piChip', !!pi.ok, pi.ok ? '파이 연결됨' + (pi.deg != null ? ' · ' + fmt(pi.deg) : '') : '파이 응답 없음');
-    chip('beamChip', !!info.beam, info.beam ? '투사 작업실 연결됨' : '투사 작업실 꺼짐');
-    document.getElementById('beamCta').textContent = info.beam ? '연결됨 · 시뮬 버튼이 빔으로 나가요' : '작업실을 켜고 5단계 「실제 사물에 투사」 체크';
-    if (info.ips && info.ips.length) document.getElementById('links').textContent = '태블릿: ' + info.ips[0] + ':' + info.port + '/remote.html';
-  } catch (e) { chip('piChip', false, '서버 연결 안 됨'); }
+    const response = await fetch('api/info', { cache: 'no-store' });
+    if (!response.ok) throw new Error('api/info');
+    const info = await response.json(), pi = info.pi;
+    if (!pi || typeof pi.enabled !== 'boolean') throw new Error('pi');
+    if (!pi.enabled) chip('piChip', null, '파이 연결 꺼짐');
+    else if (pi.checking) chip('piChip', null, '파이 확인 중');
+    else if (pi.ok) chip('piChip', true, '파이 연결됨' + (pi.deg != null ? ' · ' + fmt(pi.deg) : ''));
+    else chip('piChip', false, '파이 응답 없음');
+    const beam = !!(info.beam || pi.workbench);
+    chip('beamChip', beam, beam ? '투사 작업실 연결됨' : '투사 작업실 꺼짐');
+    document.getElementById('beamCta').textContent = beam ? '연결됨 · 시뮬 버튼이 빔으로 나가요' : '작업실을 켜고 5단계 「실제 사물에 투사」 체크';
+    setCameraEnabled(pi.enabled, '파이 카메라 연결 꺼짐');
+    document.getElementById('links').textContent = info.ips && info.ips.length
+      ? '태블릿: ' + info.ips[0] + ':' + info.port + '/remote.html' : '태블릿 접속 주소 없음';
+  } catch (e) {
+    chip('piChip', false, '서버 연결 안 됨');
+    chip('beamChip', null, '투사 작업실 확인 불가');
+    document.getElementById('beamCta').textContent = '서버 연결을 확인하세요';
+    setCameraEnabled(false, '카메라 확인 불가');
+    document.getElementById('links').textContent = '태블릿 주소 확인 불가';
+  }
 }
 async function camCheck() {
+  if (!cameraEnabled || cameraRequest) return;
+  const c = cameraRequest = new AbortController();
+  const t = setTimeout(() => c.abort(), 4000);
+  let n = 0;
   try {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), 4000);
-    const r = await fetch('cam/speaker', { signal: c.signal }); const rd = r.body.getReader();
-    let n = 0; while (n < 2000) { const { value, done } = await rd.read(); if (done) break; n += value.length; }
-    clearTimeout(t); c.abort(); chip('camChip', n >= 2000, n >= 2000 ? '카메라 실시간' : '카메라 영상 없음');
-  } catch (e) { chip('camChip', false, '카메라 영상 없음'); }
+    const r = await fetch('cam/speaker', { signal: c.signal });
+    if (!r.ok) throw new Error('cam/speaker');
+    const rd = r.body.getReader();
+    while (n < 2000) { const { value, done } = await rd.read(); if (done) break; n += value.length; }
+  } catch (e) { n = 0; }
+  finally {
+    clearTimeout(t);
+    c.abort();
+    if (cameraRequest === c) {
+      cameraRequest = null;
+      chip('camChip', n >= 2000, n >= 2000 ? '카메라 실시간' : '카메라 영상 없음');
+    }
+  }
 }
-refresh(); camCheck(); setInterval(refresh, 3000); setInterval(camCheck, 15000);
+refresh(); setInterval(refresh, 3000); setInterval(camCheck, 15000);
 </script>
 </body>
 </html>

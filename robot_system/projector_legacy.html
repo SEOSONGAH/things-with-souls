@@ -34,8 +34,7 @@ body.calib #help{display:block}
 import { Link } from './js/core.js';
 const v = document.getElementById('v'), img = document.getElementById('img'), cv = document.getElementById('out'), ui = document.getElementById('ui');
 const gate = document.getElementById('gate'), tag = document.getElementById('tag');
-const q = new URLSearchParams(location.search), KEY_ON = q.get('key') !== '0';
-const KEY = (q.get('keycolor') || '3c7efe').match(/../g).map((h) => parseInt(h, 16) / 255);
+const q = new URLSearchParams(location.search);
 const IDS = ['pot', 'cal', 'tum', 'alm'], NAME = { pot: '화분', cal: '캘린더', tum: '텀블러', alm: '알람시계' };
 const COL = { pot: '#7fd09a', cal: '#8fd0ec', tum: '#f2c14e', alm: '#f08aa0' };
 
@@ -59,16 +58,14 @@ function inv3(m) {
 const apply = (m, x, y) => { const w = m[6] * x + m[7] * y + m[8]; return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w]; };
 const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c; } return c; };
 
-// ---- WebGL: 네 점 영역 안에 영상을 원근 보정해서 넣고, 파란 배경은 검게, 뎁스 외곽선 밖은 잘라냄
+// ---- WebGL: 네 점 영역에 영상을 원근 보정해서 넣고 뎁스 외곽선 밖은 잘라냄
 const gl = cv.getContext('webgl', { alpha: false, antialias: false });
 const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
-const FS = `precision highp float;uniform sampler2D t,mk;uniform vec3 k;uniform float on,useMask;uniform mat3 Hi;uniform vec2 res;
-vec2 cc(vec3 c){return vec2(dot(c,vec3(-.169,-.331,.5)),dot(c,vec3(.5,-.419,-.081)));}
+const FS = `precision highp float;uniform sampler2D t,mk;uniform float useMask;uniform mat3 Hi;uniform vec2 res;
 void main(){vec2 s=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y);vec3 u=Hi*vec3(s,1.);vec2 uv=u.xy/u.z;
 if(u.z<=0.||uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)discard;
-vec3 c=texture2D(t,uv).rgb;float d=distance(cc(c),cc(k));float a=mix(1.,smoothstep(.10,.22,d),on);
-vec3 o=c;if(on>.5){o.b=min(o.b,max(o.r,o.g)+.08*a);}
-float m=mix(1.,texture2D(mk,vec2(s.x/res.x,s.y/res.y)).r,useMask);float al=a*m;if(al<.01)discard;gl_FragColor=vec4(o*al,al);}`;
+float m=useMask>.5?texture2D(mk,vec2(s.x/res.x,s.y/res.y)).r:1.;
+if(m<.01)discard;gl_FragColor=vec4(texture2D(t,uv).rgb*m,m);}`;
 const sh = (type, s0) => { const s = gl.createShader(type); gl.shaderSource(s, s0); gl.compileShader(s); return s; };
 const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -76,10 +73,27 @@ const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.v
 const mkTex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
   [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
-const tex = mkTex(0), mtex = mkTex(1);
+const textures = new WeakMap(), mtex = mkTex(1);
+// 화면 주사율이 영상 프레임률보다 높아도 같은 프레임은 한 번만 업로드한다.
+function bindFrame(el) {
+  let entry = textures.get(el);
+  if (!entry) {
+    entry = { tex: mkTex(0), dirty: true, src: '' };
+    textures.set(el, entry);
+    if (el.requestVideoFrameCallback) {
+      const changed = () => { entry.dirty = true; el.requestVideoFrameCallback(changed); };
+      el.requestVideoFrameCallback(changed);
+    }
+  }
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+  if (entry.dirty || entry.src !== el.src || (el.tagName === 'VIDEO' && !el.requestVideoFrameCallback)) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, el);
+    entry.src = el.src; entry.dirty = false;
+  }
+}
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 const U = (n) => gl.getUniformLocation(pr, n);
-gl.uniform1i(U('t'), 0); gl.uniform1i(U('mk'), 1); gl.uniform3fv(U('k'), KEY); gl.uniform1f(U('on'), KEY_ON ? 1 : 0);
+gl.uniform1i(U('t'), 0); gl.uniform1i(U('mk'), 1);
 const maskCv = document.createElement('canvas'), mg = maskCv.getContext('2d');
 
 let src = null, target = null; // 지금 그리는 것(v/img)과 그 사물
@@ -111,8 +125,7 @@ function draw() {
 }
 function layer(el, sw, shh, id, w, h, ready) {
   if (!sw || !shh || !ready) return;
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-  try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, el); } catch (e) { return; }
+  try { bindFrame(el); } catch (e) { return; }
   // 어디에 넣을지: 그 사물의 네 점 (저장 안 했으면 화면 가운데에 비율 유지)
   let P;
   if (id && (quads[id] || calib)) P = quadOf(id).map(([x, y]) => [x * w, y * h]);

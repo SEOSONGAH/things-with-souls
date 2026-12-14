@@ -107,7 +107,12 @@ class ProjectionContent:
             index = int(math.floor(elapsed * self.fps + 1e-7)) % self.frame_count
             if index != self._index:
                 try:
-                    if index != self._index + 1:
+                    # A small skip is cheaper than seeking to an H.264 keyframe.
+                    if self._index + 1 < index <= self._index + 5:
+                        for _ in range(index - self._index - 1):
+                            if not self._capture.grab():
+                                raise ContentError('Video decoder could not advance to the requested frame.')
+                    elif index != self._index + 1:
                         if not self._capture.set(cv2.CAP_PROP_POS_FRAMES, index):
                             raise ContentError('Video decoder cannot seek for timed looping.')
                     ok, decoded = self._capture.read()

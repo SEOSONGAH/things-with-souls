@@ -2,3 +2,4 @@
 # robot bridge audio cache
 projection_system/gemini_surface_probe/robot_audio_cache/
 robot_system/robot_config.json
+/__pycache__/

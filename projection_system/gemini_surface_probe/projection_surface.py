@@ -120,9 +120,20 @@ def _radial_distance(width, height, center):
     return distance, float(distance.max())
 
 
+@lru_cache(maxsize=64)
+def _brightness_lut(brightness):
+    # Keep the original float32 rounding, once per possible channel value.
+    table = np.rint(np.arange(256, dtype=np.float32) * brightness).astype(np.uint8)
+    table.setflags(write=False)
+    return table
+
+
 def surface_source(spec, *, now, content_frame=None):
     """Canonical RGB texture, before perspective transformation or clipping."""
-    spec = validate_surface_settings(spec)
+    return _surface_source(validate_surface_settings(spec), now, content_frame)
+
+
+def _surface_source(spec, now, content_frame):
     moment = _scalar(now, 'now', 0., 1e15)
     width, height = _source_size(spec['aspect'])
     if not spec['enabled']:
@@ -157,10 +168,13 @@ def surface_source(spec, *, now, content_frame=None):
         scale = min(width / frame.shape[1], height / frame.shape[0])
         fw, fh = max(1, round(frame.shape[1] * scale)), max(1, round(frame.shape[0] * scale))
         fitted = cv2.resize(frame, (fw, fh), interpolation=cv2.INTER_LINEAR)
-        source = np.zeros((height, width, 3), np.uint8)
-        x, y = (width - fw) // 2, (height - fh) // 2
-        source[y:y + fh, x:x + fw] = fitted
-    return np.rint(source.astype(np.float32) * spec['brightness']).astype(np.uint8)
+        if (fw, fh) == (width, height):
+            source = fitted
+        else:
+            source = np.zeros((height, width, 3), np.uint8)
+            x, y = (width - fw) // 2, (height - fh) // 2
+            source[y:y + fh, x:x + fw] = fitted
+    return cv2.LUT(source, _brightness_lut(spec['brightness']))
 
 
 @lru_cache(maxsize=64)
@@ -198,9 +212,8 @@ def render_surface(spec, inner_mask, *, output_size, origin=(0, 0), now=0., cont
     inner = np.asarray(inner_mask, dtype=bool)
     if inner.ndim != 2:
         raise ValueError('Surface requires a two-dimensional final mask.')
-    result = np.zeros((*inner.shape, 3), np.uint8)
     if not inner.any() or not spec['enabled']:
-        return result
+        return np.zeros((*inner.shape, 3), np.uint8)
     if spec['mode'] == 'ripple':
         moment = _scalar(now, 'now', 0., 1e15)
         distance, radius_max = _warped_radial_field(
@@ -211,10 +224,10 @@ def render_surface(spec, inner_mask, *, output_size, origin=(0, 0), now=0., cont
         inside = np.clip((radius - distance) / max(1., radius_max * spec['softness']), 0., 1.)
         inside *= inside * (3. - 2. * inside)
         inside *= min(1., phase / .06) * max(0., min(1., (1. - phase) / .22)) * spec['brightness']
-        result[:] = np.rint(inside[..., None] * np.array([70., 225., 255.], np.float32)).astype(np.uint8)
+        result = np.rint(inside[..., None] * np.array([70., 225., 255.], np.float32)).astype(np.uint8)
         result[~inner] = 0
         return result
-    source = surface_source(spec, now=now, content_frame=content_frame)
+    source = _surface_source(spec, now, content_frame)
     matrix = _warp_matrix(tuple(v for point in spec['quad_uv'] for v in point),
                           tuple(output_size), tuple(origin), (source.shape[1], source.shape[0]))
     result = cv2.warpPerspective(source, matrix, (inner.shape[1], inner.shape[0]),

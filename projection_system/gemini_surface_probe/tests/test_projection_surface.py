@@ -22,6 +22,15 @@ def full_spec(**changes):
 
 
 class SurfaceSettingsTests(unittest.TestCase):
+    def test_brightness_preserves_float32_rounding_at_every_channel_value(self):
+        source = np.arange(512 * 512 * 3, dtype=np.uint8).reshape(512, 512, 3)
+        for brightness in (0., .35, .5, .7, 1.):
+            with self.subTest(brightness=brightness):
+                actual = surface_source(full_spec(mode='media', brightness=brightness),
+                                        now=10., content_frame=source)
+                expected = np.rint(source.astype(np.float32) * brightness).astype(np.uint8)
+                np.testing.assert_array_equal(actual, expected)
+
     def test_default_origin_is_inside_body_and_outside_handle_hole(self):
         mask = np.zeros((100, 160), bool)
         mask[10:90, 60:130] = True

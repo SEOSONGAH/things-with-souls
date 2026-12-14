@@ -80,6 +80,42 @@ class ScenarioRuntimeTests(unittest.TestCase):
         self.assertTrue(state.accept(json.dumps(mapped).encode()), state.last_error)
         self.assertNotIn('content_id', self.packet['target'])
 
+    def test_repeated_held_frames_reuse_geometry_but_never_previous_pixels(self):
+        frame = np.full((20, 20, 3), 255, np.uint8)
+        def draw(mapping, margin=3):
+            return render_roles(self.scene, {'clock': frame}, 100, 80, mapping,
+                                enabled=True, margin_px=margin)
+        first = draw(calibration())
+        self.assertTrue(first[..., :3].any())
+        child = self.scene._render_targets[3]
+        mask, inset = child._render_cache, child._effect_cache
+        frame.fill(0)
+        second = draw(calibration())
+        self.assertFalse(second[..., :3].any())
+        self.assertTrue((second[..., 3] == 255).all())
+        self.assertTrue(first[..., :3].any())
+        self.assertIs(child, self.scene._render_targets[3])
+        self.assertIs(child._render_cache, mask)
+        self.assertIs(child._effect_cache, inset)
+        draw(calibration(), margin=6)
+        self.assertIsNot(child._effect_cache, inset)
+        draw(calibration([[.5, 0, .25], [0, .5, .25], [0, 0, 1]]))
+        self.assertIsNot(child._render_cache, mask)
+        self.scene.sync(scene_packet('restart'))
+        self.assertFalse(self.scene._render_targets)
+        self.scene.bind('clock', 3)
+        draw(calibration())
+        self.assertIsNot(self.scene._render_targets[3], child)
+        self.scene.clear()
+        self.assertFalse(self.scene._render_targets)
+
+    def test_cached_render_still_validates_each_snapshot(self):
+        frames = {'clock': np.ones((10, 10, 3), np.uint8)}
+        render_roles(self.scene, frames, 100, 80, enabled=True)
+        self.scene.packet['sequence'] = -1
+        with self.assertRaisesRegex(ValueError, 'sequence'):
+            render_roles(self.scene, frames, 100, 80, enabled=True)
+
     def test_warped_media_remains_inside_the_original_mask(self):
         profile = {'mode':'media', 'quad_uv': [[0.,0.],[1.,.1],[.8,1.],[.05,.8]],
                    'center_uv':[.5,.5], 'aspect':1., 'duration_s':2., 'brightness':1.,

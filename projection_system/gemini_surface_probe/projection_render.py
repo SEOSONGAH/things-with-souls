@@ -593,16 +593,14 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
             child = state._target_render_states.get(target['id'])
             if child is None:
                 child = state._target_render_states[target['id']] = PacketState(state.timeout_s)
-            # The whole v2 packet was validated before publication. Reuse the
-            # unchanged single-target renderer and its caches for each object.
+            # The entire scene passed validation and the heartbeat check above.
+            # Composite clipped RGB crops into a single opaque output buffer.
             child._packet = {key: value for key, value in packet.items() if key != 'targets'}
             child._packet.update(version=1, target=target)
             child._received_at = state._received_at
             child.last_error = ''
-            part = render_frame(child, width, height, calibration, preview=preview,
-                                now=moment, effect=effect, content_frame=content_frame,
-                                point_radius=point_radius, margin_px=margin_px,
-                                content_frames=content_frames, surface_settings=surface_settings)
+            _render_target(child, child._packet, image, calibration, preview, moment, effect,
+                           content_frame, point_radius, margin_px, content_frames, surface_settings)
             if child.render_status in ('uncalibrated_preview', 'calibrated_planar', 'local_affine_approximation'):
                 successful_status = child.render_status
             elif child.render_status in ('points_no_room_black', 'missing_content_black', 'invalid_content_black',
@@ -614,14 +612,19 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
                 image[..., :3] = 0
                 state.render_status, state.last_error = child.render_status, child.last_error
                 return image
-            if child._last_render_bounds is not None:
-                left, top, right, bottom = child._last_render_bounds
-                region = image[top:bottom, left:right, :3]
-                np.maximum(region, part[top:bottom, left:right, :3], out=region)
         state.render_status = successful_status or (local_failures[0][1] if local_failures else 'no_target')
         state.last_error = '; '.join(f'Object {object_id}: {reason or status}'
                                     for object_id, status, reason in local_failures if status != 'points_no_room_black')
         return image
+    return _render_target(state, packet, image, calibration, preview, now, effect,
+                          content_frame, point_radius, margin_px, content_frames, surface_settings)
+
+
+def _render_target(state, packet, image, calibration, preview, now, effect,
+                   content_frame, point_radius, margin_px, content_frames, surface_settings):
+    """Compose one validated target. A local failure leaves other pixels intact."""
+    state._last_render_bounds = None
+    height, width = image.shape[:2]
     support = None
     if preview:
         homography = np.eye(3)
@@ -676,19 +679,16 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
                   if len(xs) else (0, 0, 0, 0))
         state._bounds_cache = (key, bounds)
     left, top, right, bottom = state._last_render_bounds = state._bounds_cache[1]
-    # Everything outside this object box is already black. Computing effects
-    # and copying pixels only inside the box keeps multi-object frames from
-    # repeatedly scanning and overwriting an entire projector-sized image.
+    # Unlit pixels in a crop must never overwrite another overlapping object.
     local_mask = mask[top:bottom, left:right]
+    region = image[top:bottom, left:right, :3]
     if explicit_surface or effect in ('grid', 'ripple'):
         if not local_mask.any():
             return image
-        from projection_surface import default_surface_settings, validate_surface_settings, render_surface
+        from projection_surface import default_surface_settings, render_surface
         moment = time.monotonic() if now is None else float(now)
         try:
-            if explicit_surface:
-                surface = validate_surface_settings(surface_settings[target_id])
-            else:
+            if not explicit_surface:
                 surface_key = (key, packet['session_id'], target_id)
                 if state._surface_cache is None or state._surface_cache[0] != surface_key:
                     state._surface_cache = (surface_key, default_surface_settings(mask, now=moment))
@@ -705,9 +705,10 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
             inset_key = (key, 'surface_inset', margin_px)
             if state._effect_cache is None or state._effect_cache[0] != inset_key:
                 state._effect_cache = (inset_key, _inset_mask(local_mask, margin_px))
-            image[top:bottom, left:right, :3] = render_surface(
+            crop = render_surface(
                 surface, state._effect_cache[1], output_size=(width, height), origin=(left, top),
                 now=moment, content_frame=selected_frame)
+            np.maximum(region, crop, out=region)
         except (ValueError, TypeError, OverflowError, FloatingPointError) as exc:
             state.last_error = str(exc)
             state.render_status = 'invalid_surface_black'
@@ -719,7 +720,7 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
                        else _inset_mask(local_mask, margin_px))
             state._effect_cache = (effect_key, payload)
         if effect == 'points':
-            image[top:bottom, left:right, :3] = state._effect_cache[1]
+            np.maximum(region, state._effect_cache[1], out=region)
             if not state._effect_cache[1].any():
                 state.render_status = 'points_no_room_black'
         else:
@@ -731,7 +732,8 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
                     state.last_error = f'No frame provided for content {content_id}.'
             else:
                 try:
-                    image[top:bottom, left:right, :3] = _media_image(selected_frame, local_mask, state._effect_cache[1])
+                    crop = _media_image(selected_frame, local_mask, state._effect_cache[1])
+                    np.maximum(region, crop, out=region)
                 except (ValueError, TypeError, OverflowError) as exc:
                     state.last_error = str(exc)
                     state.render_status = 'invalid_content_black'
@@ -744,5 +746,6 @@ def render_frame(state, width=1280, height=720, calibration=None, preview=True,
         progress = (moment / 4) % 1.0
         band = np.abs((ys - ys.min()) / span - progress) < .065
         intensity = np.where(band, 1., pulse)
-        image[top + ys, left + xs, :3] = np.rint(intensity[:, None] * [40, 210, 255]).astype(np.uint8)
+        colors = np.rint(intensity[:, None] * [40, 210, 255]).astype(np.uint8)
+        region[ys, xs] = np.maximum(region[ys, xs], colors)
     return image

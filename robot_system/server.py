@@ -28,6 +28,7 @@ import urllib.request
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+from tools.prepare_web_media import web_path
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -221,7 +222,8 @@ class PiBridge:
         self.last_in = None
         self.sent_speed = None
         self.cv = threading.Condition()
-        self.status = {"type": "pi", "enabled": bool(self.base), "ok": False, "url": self.base, "msg": "아직 확인 전"}
+        self.status = {"type": "pi", "enabled": bool(self.base), "ok": False, "url": self.base,
+                       "checking": bool(self.base), "msg": "파이 확인 중" if self.base else "파이 연결 꺼짐"}
         if self.base:
             threading.Thread(target=self.sender, daemon=True).start()
             threading.Thread(target=self.poller, daemon=True).start()
@@ -246,6 +248,9 @@ class PiBridge:
     def submit(self, m):
         if not self.base:
             return
+        if not m.get("off") and self.status.get("controlId"):
+            if not self.status["ok"] or m.get("controlId") != self.status["controlId"]:
+                return
         self.last_in = m
         with self.cv:
             if m.get("off"):
@@ -288,6 +293,8 @@ class PiBridge:
         while True:
             try:
                 st = self.call("/api/state")
+                if not isinstance(st, dict) or not {"current", "target", "center"} <= st.keys():
+                    raise ValueError("파이 장치의 상태 형식이 아닙니다")
                 cur = st.get("current")
                 cfg = st.get("settings") or {}
                 kw = dict(ok=True, msg="연결됨", current=cur, target=st.get("target"),
@@ -308,6 +315,8 @@ class PiBridge:
             time.sleep(0.25)
 
     def set(self, **kw):
+        if "ok" in kw:
+            kw["checking"] = False
         changed = any(self.status.get(k) != v for k, v in kw.items())
         self.status.update(kw)
         if changed or kw.get("ok"):
@@ -401,7 +410,9 @@ def list_videos():
             obj = next((k for k, ws in OBJ_WORDS if any(w in low for w in ws)), None)
             objname = {"pot": "화분", "cal": "캘린더", "tum": "텀블러", "alm": "알람시계"}.get(obj, "")
             m = re.match(r"\s*\[?\s*s\s*(\d+)(?:\s*-\s*(\d+)\s*([lr])?)?\s*\]?", stem, re.I)
-            if m:
+            if stem == "[시나리오1]캘린더_1":
+                scen, sub, side, title = 1, 4, "", "S1-4 캘린더"
+            elif m:
                 scen, sub, side = int(m.group(1)), int(m.group(2)) if m.group(2) else 999, (m.group(3) or "").upper()
                 tag = "S%d" % scen + ("-%d%s" % (sub, side) if sub != 999 else "")
                 title = (tag + " " + objname).strip()
@@ -465,10 +476,16 @@ class Handler(SimpleHTTPRequestHandler):
             return "text/javascript"
         return super().guess_type(path)
 
+    def translate_path(self, path):
+        # 정적 파일만 교체한다. 작업실 UDP 명령은 원래 경로를 그대로 사용한다.
+        return web_path(super().translate_path(path))
+
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/api/info":
-            body = json.dumps({"ips": lan_ips(), "port": self.server.server_address[1], "pi": bridge.status, "beam": beam_alive()}).encode()
+            host, port = self.server.server_address
+            body = json.dumps({"ips": [] if host == "127.0.0.1" else lan_ips(), "port": port,
+                               "pi": bridge.status, "beam": bool(bridge.status.get("workbench")) or beam_alive()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

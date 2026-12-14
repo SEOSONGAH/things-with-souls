@@ -262,8 +262,10 @@ class WorkflowControllerTests(unittest.TestCase):
     def test_overall_stop_closes_surface_output_and_stops_audio(self):
         ui = ScenarioConsole.__new__(ScenarioConsole)
         ui.player, ui.output_var, ui.runtime, ui.status = Mock(), Mock(), Mock(), Mock()
+        ui.robot = Mock()
         ui._halt_setup = Mock()
         ui._stop()
+        ui.robot.stop.assert_called_once_with()
         ui.player.stop.assert_called_once()
         ui.output_var.set.assert_called_once_with(False)
         ui._halt_setup.assert_called_once()

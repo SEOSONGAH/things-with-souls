@@ -23,6 +23,15 @@ from scenario_starter import ensure_starter_project
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PROJECT = ROOT / 'scenario_projects' / 'default' / 'project.json'
+FRAME_PERIOD = 1.0 / 24  # All supplied clips are 24 fps.
+
+
+def next_frame_tick(previous, now):
+    """Budget rendering inside the frame interval and discard missed deadlines."""
+    deadline = previous + FRAME_PERIOD
+    if now >= deadline:
+        return now, 1
+    return deadline, max(1, round((deadline - now) * 1000))
 
 
 def load_initial_project(project_path):
@@ -87,6 +96,9 @@ class ScenarioConsole(SetupWorkflowUI):
         self.robot = RobotBridge()
         self._photos = {}
         self._last_preview = 0.
+        self._fps_start = None
+        self._fps_count = 0
+        self._fps_text = ''
         self._last_targets = None
         self._last_error = None
         self._camera_was_active = False
@@ -137,7 +149,8 @@ class ScenarioConsole(SetupWorkflowUI):
         ttk.Label(bottom, textvariable=self.status, wraplength=790).pack(side='left', fill='x', expand=True)
         self._load_project_ui()
         self._refresh_displays()
-        self.root.after(40, self._tick)
+        self._deadline = time.perf_counter() + FRAME_PERIOD
+        self.root.after(round(FRAME_PERIOD * 1000), self._tick)
 
     def _scroll_tab(self, name):
         shell = self.ttk.Frame(self.tabs)
@@ -573,6 +586,7 @@ class ScenarioConsole(SetupWorkflowUI):
             self._refresh_cues()
 
     def _stop(self):
+        self.robot.stop()
         self.player.stop()
         self.output_var.set(False)
         self._halt_setup()
@@ -633,16 +647,30 @@ class ScenarioConsole(SetupWorkflowUI):
                 self._stop()
                 self.status.set('장비 연결이 종료되어 빔과 음성을 중지했습니다. 리허설은 다시 재생할 수 있습니다.')
             self._camera_was_active = self.runtime.active
-            self.player.tick()
+            # frames() also advances the player clock.
             frames = self.player.frames()
-            frames = self.robot.apply(frames)  # 로봇 시뮬레이터 버튼 영상 (robot_bridge.py)
+            # Keep the workbench's own scenes visible during rehearsal.
+            show_idle = self.player.status in ('stopped', 'finished')
+            frames = self.robot.apply(frames, show_idle=show_idle)
             if self.player.status == 'error': self.output_var.set(False)
             if self.runtime.surface_active:
                 self.runtime.render_surface()
             else:
                 self.runtime.render(frames, enabled=self.output_var.get())
-            now = time.monotonic()
-            if now - self._last_preview >= .12:
+            now = time.perf_counter()
+            if self.runtime.active and self.output_var.get() and not self.runtime.surface_active:
+                if self._fps_start is None:
+                    self._fps_start = now
+                    self._fps_count = 0
+                else:
+                    self._fps_count += 1
+                    elapsed = now - self._fps_start
+                    if elapsed >= 1.0:
+                        self._fps_text = f'  |  투사 갱신 {self._fps_count / elapsed:.1f} fps'
+                        self._fps_start, self._fps_count = now, 0
+            else:
+                self._fps_start, self._fps_text = None, ''
+            if now - self._last_preview >= .12 and self.rehearsal_tab.winfo_ismapped():
                 self._last_preview = now
                 for role, widget in self.preview_labels.items():
                     frame = frames.get(role)
@@ -651,6 +679,13 @@ class ScenarioConsole(SetupWorkflowUI):
                         image.thumbnail((190, 135))
                         photo = self.ImageTk.PhotoImage(image, master=self.root)
                         self._photos[role] = photo; widget.configure(image=photo)
+                    if role in self.robot.active:
+                        self.preview_status[role].set('시뮬레이터 · 선택한 표정/영상')
+                        continue
+                    sleeping = role == 'plant' and self.robot.scene == 1 and not self.robot.plant_awake
+                    if show_idle and self.robot.idle.get(role) and not sleeping:
+                        self.preview_status[role].set('시뮬레이터 · 대기 표정')
+                        continue
                     cue = self.player.current_cue
                     active = cue and cue.get('role') == role and self.player.status in ('playing', 'paused')
                     asset = cue.get('video') if active else self.project.get('idle', {}).get(role, {}).get('video')
@@ -662,13 +697,13 @@ class ScenarioConsole(SetupWorkflowUI):
             remaining = self.player.timer_remaining
             timer = f' | 타이머 {int(remaining)//60:02d}:{int(remaining)%60:02d}' if getattr(self.player, 'timer_running', False) or remaining > 0 else ''
             message = getattr(self.player, 'error', '') or getattr(self.player, 'message', '')
-            self.play_status.set(f'{label} · {playing}{timer}\n{message}')
+            self.play_status.set(f'{label} · {playing}{timer}{self._fps_text}\n{message}')
             self.pause_text.set('재개' if self.player.status == 'paused' else '일시정지')
             self._update_next_text()
             self._last_error = None
         except Exception as exc:
             self.output_var.set(False)
-            for cleanup in (self.player.stop,
+            for cleanup in (self.robot.stop, self.player.stop,
                             lambda: self.runtime.close_surface_editor(apply=False),
                             lambda: self.runtime.render({}, enabled=False)):
                 try: cleanup()
@@ -677,7 +712,8 @@ class ScenarioConsole(SetupWorkflowUI):
             if str(exc) != self._last_error:
                 print('Scenario console error: ' + str(exc), file=sys.stderr, flush=True)
             self._last_error = str(exc)
-        self.root.after(40, self._tick)
+        self._deadline, delay_ms = next_frame_tick(self._deadline, time.perf_counter())
+        self.root.after(delay_ms, self._tick)
 
     def close(self):
         if self.busy:
@@ -689,6 +725,7 @@ class ScenarioConsole(SetupWorkflowUI):
             self._halt_setup()
             self.runtime.close()
         self.closed = True
+        self.robot.close()
         self.player.close()
         self.root.destroy()
 
