@@ -216,7 +216,8 @@ class Host extends MainLogic {
     const n = performance.now(); if (this.lastN) dt = Math.min(0.25, (n - this.lastN) / 1000); this.lastN = n;
     super.frame(dt);
     // 사람이 웃는 동안은 3D 화면의 사물 눈도 모두 웃는 눈으로
-    if (this.stage && ((this.demo && this.demo.smiling) || this.state.faceAll === 'smile')) this.stage.setEyes({ pot: { type: 'smile' }, cal: { type: 'smile' }, tum: { type: 'smile' }, alm: { type: 'smile' } });
+    const fa = this.demo && this.demo.smiling ? 'smile' : ['smile', 'left', 'right'].includes(this.state.faceAll) ? this.state.faceAll : ''; // 표정 버튼(왼쪽·오른쪽 보기, 웃음)도 3D 눈에 반영
+    if (this.stage && fa) this.stage.setEyes({ pot: { type: fa }, cal: { type: fa }, tum: { type: fa }, alm: { type: fa } });
     if (!this.R || !this.clip) return;
     const s = this.state, R = this.R, now = performance.now(), tg = this.target();
     // 서보 명령 (바뀔 때 + 2초마다 다시)

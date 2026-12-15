@@ -98,49 +98,68 @@ function drawEyes(g,w,h,o){
 
 // ---- 사물별 눈 그림: videos/face/<사물> basic.jpg, smile.jpg 를 3D 사물 눈으로 쓴다 (없으면 위의 그린 눈)
 var FACE={};
+function faceMask(d,N){ // 바깥 검정(테두리에서 이어진 검정)을 찾는다: 1 = 바깥
+  var a=d.data,seen=new Uint8Array(N*N),st=[],i,x,y,TH=56;
+  function push(x,y){var j=y*N+x;if(seen[j])return;var o=j*4;if(Math.max(a[o],a[o+1],a[o+2])>TH)return;seen[j]=1;st.push(j)}
+  for(i=0;i<N;i++){push(i,0);push(i,N-1);push(0,i);push(N-1,i)}
+  while(st.length){var j=st.pop();x=j%N;y=(j-x)/N;if(x>0)push(x-1,y);if(x<N-1)push(x+1,y);if(y>0)push(x,y-1);if(y<N-1)push(x,y+1)}
+  return seen;
+}
 function faceImg(id,kind){
   var k=id+'/'+kind,f=FACE[k];
-  if(f){if(!f.ok&&f.raw)faceSmile(id,f);return f.ok?f.c:null}
+  if(f){if(!f.ok&&f.raw)faceOther(id,f);return f.ok?f.c:null}
   f=FACE[k]={ok:false,c:null};if(!OBJ[id]||typeof Image==='undefined')return null;
-  var N=540,im=new Image();
-  im.onload=function(){try{
-    var c=document.createElement('canvas');c.width=c.height=N;var g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);
-    var d=g.getImageData(0,0,N,N);
-    if(kind==='smile'){f.raw=d;faceSmile(id,f);return}
-    var a=d.data,seen=new Uint8Array(N*N),st=[],i,x,y,TH=56;
-    function push(x,y){var j=y*N+x;if(seen[j])return;var o=j*4;if(Math.max(a[o],a[o+1],a[o+2])>TH)return;seen[j]=1;st.push(j)}
-    for(i=0;i<N;i++){push(i,0);push(i,N-1);push(0,i);push(N-1,i)}
-    while(st.length){var j=st.pop();x=j%N;y=(j-x)/N;if(x>0)push(x-1,y);if(x<N-1)push(x+1,y);if(y>0)push(x,y-1);if(y<N-1)push(x,y+1)}
-    var x0=N,y0=N,x1=0,y1=0;
+  var N=540;
+  function grab(src){try{var c=document.createElement('canvas');c.width=c.height=N;var g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0,N,N);return {c:c,g:g,d:g.getImageData(0,0,N,N)}}catch(err){return null}}
+  if(kind==='left'||kind==='right'){ // 보는 눈: 표정 영상에서 가장 많이 돌아본 장면 한 장
+    var v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
+    v.onloadedmetadata=function(){try{v.currentTime=(v.duration||2.5)*.42}catch(err){}};
+    v.onseeked=function(){var r=grab(v);if(r){f.raw=r.d;faceOther(id,f)}};
+    v.src='videos/face/'+encodeURIComponent(OBJ[id].name+'_'+kind+'.mp4');return null;
+  }
+  var im=new Image();
+  im.onload=function(){
+    var r=grab(im);if(!r)return;var d=r.d;
+    if(kind!=='basic'){f.raw=d;faceOther(id,f);return}
+    try{
+    var a=d.data,seen=faceMask(d,N),i,x,y,x0=N,y0=N,x1=0,y1=0;
     for(i=0;i<N*N;i++){if(seen[i]){a[i*4+3]=0}else{x=i%N;y=(i-x)/N;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
     if(x1<=x0||y1<=y0)return;
     // 바깥 검정과 맞닿은 테두리는 밝기만큼만 남겨 가장자리를 부드럽게
     for(y=1;y<N-1;y++)for(x=1;x<N-1;x++){i=y*N+x;if(seen[i])continue;if(seen[i-1]||seen[i+1]||seen[i-N]||seen[i+N]){var o=i*4,l=Math.max(a[o],a[o+1],a[o+2]);a[o+3]=Math.min(255,l*1.6)}}
-    g.putImageData(d,0,0);
-    var w=x1-x0+1,h=y1-y0+1,out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(c,x0,y0,w,h,0,0,w,h);
-    f.mask=new Uint8Array(N*N);for(i=0;i<N*N;i++)f.mask[i]=a[i*4+3];f.box=[x0,y0,w,h]; // 웃는 눈이 같은 모양·같은 자리를 쓰도록 남겨 둔다
-    f.c=out;f.ok=true;
-  }catch(err){}};
+    r.g.putImageData(d,0,0);
+    var w=x1-x0+1,h=y1-y0+1,out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(r.c,x0,y0,w,h,0,0,w,h);
+    f.mask=new Uint8Array(N*N);for(i=0;i<N*N;i++)f.mask[i]=a[i*4+3];
+    f.box=[x0,y0,w,h];f.c=out;f.ok=true;
+    }catch(err){}
+  };
   var old='videos/face/'+encodeURIComponent(OBJ[id].name+' '+kind+'.jpg');
   // 웃는 눈은 demo/face3d/<id>_smile.jpg (웃는 영상에서 뽑은 한 장)를 먼저 쓰고, 없으면 예전 그림
   if(kind==='smile'){im.onerror=function(){im.onerror=null;im.src=old};im.src='demo/face3d/'+id+'_smile.jpg'}else im.src=old;
   return null;
 }
-// 웃는 눈: 검은 배경을 따로 지우지 않는다(눈꺼풀의 검정까지 지워져 보이기 때문). 기본 눈의 바깥 모양 안쪽을 웃는 그림으로 채운다
-function faceSmile(id,f){
+// 기본이 아닌 눈(웃음, 왼쪽·오른쪽 보기): 자기 그림의 바깥 검정만 지우되, 기본 눈 모양 안쪽은 검정이어도 남긴다(감은 눈꺼풀이 지워져 보이지 않게).
+// 기본 눈과 같은 자리·같은 크기로 놓이도록 기본 눈의 테두리 상자를 기준(ins)으로 삼는다
+function faceOther(id,f){
   var b=FACE[id+'/basic'];if(!b){faceImg(id,'basic');return}
-  if(!b.ok||!b.mask)return;
+  if(!b.ok||!b.box||!b.mask)return;
   try{
-    var N=540,d=f.raw,a=d.data,i;for(i=0;i<N*N;i++)a[i*4+3]=b.mask[i];
+    var N=540,d=f.raw,a=d.data,seen=faceMask(d,N),i,x,y,o,l,own;
+    for(y=0;y<N;y++)for(x=0;x<N;x++){i=y*N+x;o=i*4;
+      if(seen[i])own=0;else if(x>0&&x<N-1&&y>0&&y<N-1&&(seen[i-1]||seen[i+1]||seen[i-N]||seen[i+N])){l=Math.max(a[o],a[o+1],a[o+2]);own=Math.min(255,l*1.6)}else own=255;
+      a[o+3]=Math.max(own,b.mask[i])}
     var c=document.createElement('canvas');c.width=c.height=N;c.getContext('2d').putImageData(d,0,0);
-    var out=document.createElement('canvas');out.width=b.box[2];out.height=b.box[3];out.getContext('2d').drawImage(c,b.box[0],b.box[1],b.box[2],b.box[3],0,0,b.box[2],b.box[3]);
-    f.raw=null;f.c=out;f.ok=true;
+    c.ins={x:b.box[0],y:b.box[1],w:b.box[2],h:b.box[3]};
+    f.raw=null;f.c=c;f.ok=true;
   }catch(err){f.raw=null}
 }
 function drawFace(g,w,h,id,type,open){
-  var im=faceImg(id,type==='smile'?'smile':'basic')||(type==='smile'?faceImg(id,'basic'):null);if(!im)return false;
-  var k=Math.min(w*.96/im.width,h*.92/im.height),dw=im.width*k,dh=im.height*k,op=open==null?1:Math.max(.08,open);
-  g.clearRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(im,(w-dw)/2,(h-dh*op)/2,dw,dh*op);return true;
+  var kind=type==='smile'||type==='left'||type==='right'?type:'basic';
+  var im=faceImg(id,kind)||(kind!=='basic'?faceImg(id,'basic'):null);if(!im)return false;
+  var q=im.ins||{x:0,y:0,w:im.width,h:im.height},op=kind!=='basic'||open==null?1:Math.max(.08,open);
+  var k=Math.min(w*.96/q.w,h*.92/q.h),dw=q.w*k,dh=q.h*k;
+  g.clearRect(0,0,w,h);g.imageSmoothingQuality='high';
+  g.drawImage(im,(w-dw)/2-q.x*k,(h-dh*op)/2-q.y*k*op,im.width*k,im.height*k*op);return true;
 }
 function b64(s,A){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new A(u.buffer)}
 var GEO=null;
