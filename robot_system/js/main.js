@@ -26,7 +26,7 @@ class Host extends MainLogic {
     // 실제 시스템 기본값: 목소리 켜기
     const keep = (k, d) => { try { const v = localStorage.getItem('gt.' + k); return v == null ? d : v === '1'; } catch (e) { return d; } };
     // 서버를 다시 열 때에는 항상 화면만 모드에서 시작한다.
-    this.state = Object.assign(this.state, { voice: true, off: false, hw: false, net: 0, camView: MAP, spkFail: false, depUrlDraft: '', leftTab: 'face', ltab: 'move', kind: 'move' }); // 왼쪽 탭: 음성 / 행동 / 표정 ('장면'은 뺌)
+    this.state = Object.assign(this.state, { voice: true, off: false, hw: false, net: 0, camView: MAP, spkFail: false, depUrlDraft: '', leftTab: 'face', ltab: 'move', kind: 'move', faceAll: new URLSearchParams(location.search).get('face') === 'smile' ? 'smile' : '' }); // 왼쪽 탭: 음성 / 행동 / 표정 ('장면'은 뺌)
     this.sent = { key: '', at: 0 }; this.lastState = 0; this.lastEyes = '';
     this.link = new Link('host', (m) => this.onCmd(m));
     this.link.watch((link) => {
@@ -71,6 +71,7 @@ class Host extends MainLogic {
     if (s.off && m.cmd !== 'off' && m.cmd !== 'hello' && m.cmd !== 'speed' && m.cmd !== 'vol') return; // 힘 빠진 동안은 무시
     switch (m.cmd) {
       case 'hello': this.pushState(true); break;
+      case 'demo': if (this.demo) this.demo.remote(m); break; // 조종기에서 인식 켜기/끄기, 시나리오 재생
       case 'look': if (ok(m.obj)) this.look(m.obj); break;
       case 'aim': this.goLive(clamp(+m.deg || 0, -R.LIMIT, R.LIMIT)); break;
       case 'say': {
@@ -170,7 +171,7 @@ class Host extends MainLogic {
     if (this.demo) this.demo.cancel();
     this.playToken = (this.playToken || 0) + 1;
     const isPic = (x) => /\.(jpe?g|png)$/i.test(x.file);
-    const all = (this.state.videos || []).filter((x) => x.scen === 'face' && x.obj && (x.kind || (['basic', 'blink', 'left', 'right', 'smile'].find((k) => String(x.file || '').toLowerCase().includes(k)) || '')) === kind);
+    const all = (this.state.videos || []).filter((x) => x.scen === 'face' && x.obj && ((x.kind || (['basic', 'blink', 'left', 'right', 'smile'].find((k) => String(x.file || '').toLowerCase().includes(k)) || '')) === kind || (kind === 'basic' && /blink/i.test(String(x.file || '')))));
     const items = ['pot', 'cal', 'tum', 'alm'].map((o) => all.find((x) => x.obj === o && !isPic(x)) || all.find((x) => x.obj === o)).filter(Boolean); // 사물마다 하나, 영상이 있으면 영상
     let sent = 0;
     items.forEach((x) => { if (this.link.send({ type: 'video', action: 'play', src: x.src, file: x.file, obj: x.obj, keep: sent > 0, loop: !/\.(jpe?g|png)$/i.test(x.file) })) sent++; });
@@ -247,7 +248,7 @@ class Host extends MainLogic {
     const s = this.state, c = this.clip, q = this.q;
     this.link.send({ type: 'state', deg: Math.round(this.deg * 10) / 10, target: Math.round(this.target() * 10) / 10, speed: s.speed, vol: s.vol, off: s.off, obj: s.obj,
       kind: s.kind, move: s.move, scene: s.scene, playing: s.playing, live: s.live, t: Math.round(this.t * 10) / 10, len: c ? c.len : 0,
-      saying: q && q.who !== 'user' ? { who: q.who, text: q.text } : null, az: s.az });
+      saying: q && q.who !== 'user' ? { who: q.who, text: q.text } : null, az: s.az, demo: this.demo ? this.demo.share() : null });
   }
   // 대사가 바뀌면 프로젝터에도 알린다
   componentDidUpdate(pp, ps) {
@@ -348,7 +349,7 @@ class Host extends MainLogic {
       return { key: tag, side: m && m[2] ? m[2].toUpperCase() : '', name: line, who: NAME[x.obj] || '', tag, on, bg: on ? '#16191c' : '#eceff1', ink: on ? '#fff' : '#16191c', sub: on ? '#c9d0d5' : '#5b656d', play: () => (on ? this.stopVoice() : this.playVoice(x)) };
     }).filter((x) => { if (this.demo && (this.demo.cfg.voiceSkip || []).includes(x.key)) return false; if (seenVoice[x.key]) return false; seenVoice[x.key] = 1; return true; }); // L/R 은 목소리가 같아서 하나만
     const kindOf = (x) => x.kind || (['basic', 'blink', 'left', 'right', 'smile'].find((k) => String(x.file || '').toLowerCase().includes(k)) || ''); // 서버가 kind 를 안 주면 파일 이름으로
-    const fk = [['basic', '기본'], ['blink', '깜박'], ['left', '왼쪽 보기'], ['right', '오른쪽 보기'], ['smile', '웃음']];
+    const fk = [['basic', '기본'], ['left', '왼쪽 보기'], ['right', '오른쪽 보기'], ['smile', '웃음']]; // '깜박'은 뺌: 기본이 깜박이는 눈
     v.faceKinds = fk.map(([k, name]) => ({ name, n: vids.filter((x) => x.scen === 'face' && x.obj && kindOf(x) === k).length, on: s.faceAll === k, play: () => this.playFaceAll(k) })).filter((x) => x.n);
     const keys = nums, cur = keys.includes(s.scenTab) ? s.scenTab : keys[0];
     // 오른쪽 패널: [시나리오 | 라이브 데모] 두 탭. 바꾸면 다른 쪽에서 돌던 것을 멈춘다

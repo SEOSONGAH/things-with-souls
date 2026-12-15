@@ -99,12 +99,15 @@ function drawEyes(g,w,h,o){
 // ---- 사물별 눈 그림: videos/face/<사물> basic.jpg, smile.jpg 를 3D 사물 눈으로 쓴다 (없으면 위의 그린 눈)
 var FACE={};
 function faceImg(id,kind){
-  var k=id+'/'+kind,f=FACE[k];if(f)return f.ok?f.c:null;
+  var k=id+'/'+kind,f=FACE[k];
+  if(f){if(!f.ok&&f.raw)faceSmile(id,f);return f.ok?f.c:null}
   f=FACE[k]={ok:false,c:null};if(!OBJ[id]||typeof Image==='undefined')return null;
-  var im=new Image();
+  var N=540,im=new Image();
   im.onload=function(){try{
-    var N=540,c=document.createElement('canvas');c.width=c.height=N;var g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);
-    var d=g.getImageData(0,0,N,N),a=d.data,seen=new Uint8Array(N*N),st=[],i,x,y,TH=56;
+    var c=document.createElement('canvas');c.width=c.height=N;var g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);
+    var d=g.getImageData(0,0,N,N);
+    if(kind==='smile'){f.raw=d;faceSmile(id,f);return}
+    var a=d.data,seen=new Uint8Array(N*N),st=[],i,x,y,TH=56;
     function push(x,y){var j=y*N+x;if(seen[j])return;var o=j*4;if(Math.max(a[o],a[o+1],a[o+2])>TH)return;seen[j]=1;st.push(j)}
     for(i=0;i<N;i++){push(i,0);push(i,N-1);push(0,i);push(N-1,i)}
     while(st.length){var j=st.pop();x=j%N;y=(j-x)/N;if(x>0)push(x-1,y);if(x<N-1)push(x+1,y);if(y>0)push(x,y-1);if(y<N-1)push(x,y+1)}
@@ -115,12 +118,24 @@ function faceImg(id,kind){
     for(y=1;y<N-1;y++)for(x=1;x<N-1;x++){i=y*N+x;if(seen[i])continue;if(seen[i-1]||seen[i+1]||seen[i-N]||seen[i+N]){var o=i*4,l=Math.max(a[o],a[o+1],a[o+2]);a[o+3]=Math.min(255,l*1.6)}}
     g.putImageData(d,0,0);
     var w=x1-x0+1,h=y1-y0+1,out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(c,x0,y0,w,h,0,0,w,h);
+    f.mask=new Uint8Array(N*N);for(i=0;i<N*N;i++)f.mask[i]=a[i*4+3];f.box=[x0,y0,w,h]; // 웃는 눈이 같은 모양·같은 자리를 쓰도록 남겨 둔다
     f.c=out;f.ok=true;
   }catch(err){}};
   var old='videos/face/'+encodeURIComponent(OBJ[id].name+' '+kind+'.jpg');
   // 웃는 눈은 demo/face3d/<id>_smile.jpg (웃는 영상에서 뽑은 한 장)를 먼저 쓰고, 없으면 예전 그림
   if(kind==='smile'){im.onerror=function(){im.onerror=null;im.src=old};im.src='demo/face3d/'+id+'_smile.jpg'}else im.src=old;
   return null;
+}
+// 웃는 눈: 검은 배경을 따로 지우지 않는다(눈꺼풀의 검정까지 지워져 보이기 때문). 기본 눈의 바깥 모양 안쪽을 웃는 그림으로 채운다
+function faceSmile(id,f){
+  var b=FACE[id+'/basic'];if(!b){faceImg(id,'basic');return}
+  if(!b.ok||!b.mask)return;
+  try{
+    var N=540,d=f.raw,a=d.data,i;for(i=0;i<N*N;i++)a[i*4+3]=b.mask[i];
+    var c=document.createElement('canvas');c.width=c.height=N;c.getContext('2d').putImageData(d,0,0);
+    var out=document.createElement('canvas');out.width=b.box[2];out.height=b.box[3];out.getContext('2d').drawImage(c,b.box[0],b.box[1],b.box[2],b.box[3],0,0,b.box[2],b.box[3]);
+    f.raw=null;f.c=out;f.ok=true;
+  }catch(err){f.raw=null}
 }
 function drawFace(g,w,h,id,type,open){
   var im=faceImg(id,type==='smile'?'smile':'basic')||(type==='smile'?faceImg(id,'basic'):null);if(!im)return false;

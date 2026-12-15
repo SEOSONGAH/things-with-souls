@@ -233,7 +233,7 @@ export class DemoKit {
   }
   tick() {
     const cap = this.cap;
-    if (!this.armed && !this.smileOn && !cap) { this.dropCam(); return; } // 아무것도 안 켜져 있으면 카메라도 놓는다
+    if (!this.armed && !this.smileOn && !cap) { this.dropCam(); this.lastHands = null; this.lastFace = null; return; } // 아무것도 안 켜져 있으면 카메라도 놓는다
     if (this.busy) return;
     this.busy = true;
     try {
@@ -263,6 +263,7 @@ export class DemoKit {
           face = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, text: '웃음 ' + Math.round(this.smileScore * 100) + '%' };
         } else { this.hasFace = false; this.feedSmile(0, now); }
       }
+      this.lastHands = hands; this.lastFace = face; // 조종기(보조 화면)에도 같은 결과를 보낸다
       this.draw(frame, hands, face);
     } catch (e) { this.top = '인식 오류 · ' + (e.message || e); }
     this.busy = false; this.paint();
@@ -286,6 +287,25 @@ export class DemoKit {
   }
   canReadyOrCap() { return !!(this.can && this.can.net && this.hands); }
 
+  // 조종기(보조 화면)로 보내는 인식 상태
+  share() {
+    const on = this.armed || this.smileOn || !!this.cap, t = this.cfg.trigger, v = this.vals(), r1 = (b) => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), w: +b.w.toFixed(3), h: +b.h.toFixed(3) });
+    return {
+      cam: this.smileCam, view: on, smileOn: this.smileOn, smiling: this.smiling, smileText: v.smileText,
+      armed: this.armed, canArm: this.canReady, seen: v.seen, hold: t.hold, fill: v.fill, top: this.armed ? this.top : '', thr: t.threshold,
+      running: this.running, msg: this.msg, step: this.step, steps: v.steps.map((s) => s.name),
+      face: on && this.lastFace ? Object.assign(r1(this.lastFace), { text: this.lastFace.text }) : null,
+      hands: on && this.lastHands ? this.lastHands.map((b) => Object.assign(r1(b), { p: +b.p.toFixed(2) })) : [],
+    };
+  }
+  // 조종기(보조 화면)에서 온 켜기/끄기
+  remote(m) {
+    const H = this.host, go = (mode) => { if ((H.state.rmode === 'live' ? 'live' : 'scen') !== mode) { this.enter(mode); if (mode === 'scen') { H.stopVoice(); if (H.state.faceAll) H.stopVideo(); } H.setState({ rmode: mode }); } };
+    if (m.cam === 'speaker' || m.cam === 'pc') this.setSmileCam(m.cam);
+    if (typeof m.smile === 'boolean') { if (m.smile) go('live'); this.setSmile(m.smile); }
+    if (typeof m.arm === 'boolean') { if (m.arm) go('scen'); this.arm(m.arm); }
+    if (typeof m.run === 'boolean') { if (m.run) { go('scen'); this.run('remote'); } else this.stop(); }
+  }
   // 오른쪽 탭을 바꿀 때: 다른 쪽에서 돌던 것을 멈춘다
   enter(mode) {
     if (mode === 'live') { if (this.running) this.stop(); if (this.armed) this.arm(false); this.cap = null; }
