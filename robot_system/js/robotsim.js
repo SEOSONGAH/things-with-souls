@@ -153,8 +153,32 @@ function faceOther(id,f){
     f.raw=null;f.c=c;f.ok=true;
   }catch(err){f.raw=null}
 }
+// 왼쪽·오른쪽 보기: 표정 영상을 3D 눈에서 그대로 돌린다. 검은 배경은 밝기로 지우고, 기본 눈 모양 안쪽은 검정이어도 남긴다
+var FACEV={};
+function faceVideoStop(id){['left','right'].forEach(function(k){var e=FACEV[id+'/'+k];if(e&&!e.v.paused){try{e.v.pause();e.v.currentTime=0}catch(err){}}})}
+function drawFaceVideo(g,w,h,id,kind){
+  var b=FACE[id+'/basic'];if(!b){faceImg(id,'basic');return false}
+  if(!b.ok||!b.box||!b.mask||!OBJ[id]||typeof document==='undefined')return false;
+  var key=id+'/'+kind,e=FACEV[key];
+  if(!e){var v=document.createElement('video');v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';v.src='videos/face/'+encodeURIComponent(OBJ[id].name+'_'+kind+'.mp4');
+    e=FACEV[key]={v:v,c:document.createElement('canvas'),m:null,bad:false};v.onerror=function(){e.bad=true}}
+  if(e.bad)return false;
+  var o=kind==='left'?FACEV[id+'/right']:FACEV[id+'/left'];if(o&&!o.v.paused){try{o.v.pause();o.v.currentTime=0}catch(err){}}
+  if(e.v.paused){var pr=e.v.play();if(pr&&pr.catch)pr.catch(function(){})}
+  if(e.v.readyState<2)return false;
+  try{
+    var N=540,k=Math.min(w*.96/b.box[2],h*.92/b.box[3]),dx=(w-b.box[2]*k)/2-b.box[0]*k,dy=(h-b.box[3]*k)/2-b.box[1]*k,x,y,i;
+    if(e.c.width!==w||e.c.height!==h||!e.m){e.c.width=w;e.c.height=h;e.t=e.c.getContext('2d',{willReadFrequently:true});e.m=new Uint8Array(w*h);
+      for(y=0;y<h;y++)for(x=0;x<w;x++){var sx=Math.round((x-dx)/k),sy=Math.round((y-dy)/k);e.m[y*w+x]=sx>=0&&sx<N&&sy>=0&&sy<N?b.mask[sy*N+sx]:0}}
+    e.t.clearRect(0,0,w,h);e.t.drawImage(e.v,dx,dy,N*k,N*k);
+    var d=e.t.getImageData(0,0,w,h),a=d.data,n=w*h,l,al;
+    for(i=0;i<n;i++){l=Math.max(a[i*4],a[i*4+1],a[i*4+2]);al=l>70?255:l>24?(l-24)*5.5:0;a[i*4+3]=Math.max(al,e.m[i])}
+    g.putImageData(d,0,0);return true;
+  }catch(err){e.bad=true;return false}
+}
 function drawFace(g,w,h,id,type,open){
   var kind=type==='smile'||type==='left'||type==='right'?type:'basic';
+  if(kind==='left'||kind==='right'){if(drawFaceVideo(g,w,h,id,kind))return true}else faceVideoStop(id);
   var im=faceImg(id,kind)||(kind!=='basic'?faceImg(id,'basic'):null);if(!im)return false;
   var q=im.ins||{x:0,y:0,w:im.width,h:im.height},op=kind!=='basic'||open==null?1:Math.max(.08,open);
   var k=Math.min(w*.96/q.w,h*.92/q.h),dw=q.w*k,dh=q.h*k;
