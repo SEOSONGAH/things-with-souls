@@ -6,6 +6,7 @@
 import { html, mount, Link, keepAwake, NAME } from './core.js';
 import { MainLogic } from './design/main-logic.js';
 import { camsTemplate, pipTemplate, mapTemplate, drawSpeakerOverlay, DepthSource, ourId } from './cams.js';
+import { DemoKit, demoTemplate } from './demo.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const MAP = !!window.MAP_MODE; // mapping.html: 수동 맵핑 화면
@@ -25,10 +26,11 @@ class Host extends MainLogic {
     // 실제 시스템 기본값: 목소리 켜기
     const keep = (k, d) => { try { const v = localStorage.getItem('gt.' + k); return v == null ? d : v === '1'; } catch (e) { return d; } };
     // 서버를 다시 열 때에는 항상 화면만 모드에서 시작한다.
-    this.state = Object.assign(this.state, { voice: true, off: false, hw: false, net: 0, camView: MAP, spkFail: false, depUrlDraft: '' });
+    this.state = Object.assign(this.state, { voice: true, off: false, hw: false, net: 0, camView: MAP, spkFail: false, depUrlDraft: '', leftTab: 'face', ltab: 'move', kind: 'move' }); // 왼쪽 탭: 음성 / 행동 / 표정 ('장면'은 뺌)
     this.sent = { key: '', at: 0 }; this.lastState = 0; this.lastEyes = '';
     this.link = new Link('host', (m) => this.onCmd(m));
     this.link.watch((link) => {
+      if (link.up && !this.wasUp && this.demo) this.demo.relink(); this.wasUp = link.up; // 서버가 다시 붙으면 표정 인식 다시 켜기
       if (this.state.hw && (!link.up || !link.info.ok)) {
         this.sent.key = '';
         this.setState({ hw: false, net: Date.now() });
@@ -36,9 +38,10 @@ class Host extends MainLogic {
     });
     // 시나리오 영상 (videos/ 폴더)
     this.state.videos = []; this.state.scenMsg = ''; this.state.scenTab = 1;
-    this.state.scenDelay = (() => { try { return +(localStorage.getItem('gt.delay') || 0); } catch (e) { return 0; } })();
-    this.state.scenTurn = keep('turn', true); this.state.scenLoop = keep('loop', false);
+    this.state.scenDelay = 0; // 바로 재생으로 고정 (고르는 버튼은 뺌)
+    this.state.scenTurn = true; this.state.scenLoop = false; // 사물 쪽으로 돌린 뒤 재생 = 항상 켜짐, 반복 재생 = 꺼짐
     this.loadVideos();
+    if (!MAP) this.demo = new DemoKit(this); // 라이브 시연: S3 이어 재생, 자동 시작, 웃음 따라하기
     // 카메라 보기에서 ← → 로 머리 돌리기, Enter 로 저장
     window.addEventListener('keydown', (e) => {
       if (!this.state.camView || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
@@ -60,10 +63,11 @@ class Host extends MainLogic {
 
   // ---- 태블릿에서 온 명령
   onCmd(m) {
-    if (m.type === 'config') { if (!this.sceneInit) { this.sceneInit = true; if (m.scene) this.state.scenTab = m.scene; } this.cfg = m; this.cfgPending = true; this.applyCfg(); this.setState({ net: Date.now() }); return; }
+    if (m.type === 'config') { if (!this.sceneInit) { this.sceneInit = true; if (m.scene) this.state.scenTab = m.scene; } this.cfg = m; this.cfgPending = true; this.applyCfg(); if (this.demo) this.demo.syncScene(); this.setState({ net: Date.now() }); return; }
     if (!this.R) return;
     const s = this.state, R = this.R, ok = (id) => id && R.OBJ[id];
     if (m.type === 'pi') return; // 상태 표시는 Link.info 로
+    if (m.type === 'emotion') { if (this.demo) this.demo.onEmotion(m); return; }
     if (s.off && m.cmd !== 'off' && m.cmd !== 'hello' && m.cmd !== 'speed' && m.cmd !== 'vol') return; // 힘 빠진 동안은 무시
     switch (m.cmd) {
       case 'hello': this.pushState(true); break;
@@ -112,10 +116,12 @@ class Host extends MainLogic {
     fetch('api/videos', { cache: 'no-store' }).then((r) => r.json()).then((j) => this.setState({ videos: j.videos || [] })).catch(() => {});
   }
   // 영상 재생: (사물 쪽으로 돌리기) → (지연) → 빔프로젝터 화면에 재생
-  async playVideo(item) {
+  // objForce: 이어 재생이 사물을 직접 정할 때. fromSeq 가 아니면(사람이 누르면) 이어 재생을 그만둔다
+  async playVideo(item, objForce, fromSeq) {
+    if (!fromSeq && this.demo) this.demo.cancel();
     const token = (this.playToken = (this.playToken || 0) + 1), s = this.state;
     const say = (t) => { if (token === this.playToken) this.setState({ scenMsg: t }); };
-    const obj = s.obj, az = obj && s.az ? s.az[obj] : null;
+    const obj = objForce || s.obj, az = obj && s.az ? s.az[obj] : null;
     if (s.scenTurn && typeof az === 'number') {
       say(NAME[obj] + ' 쪽으로 도는 중…');
       this.calGo(az);
@@ -135,11 +141,44 @@ class Host extends MainLogic {
     const sent = this.link.send({ type: 'video', action: 'play', src: item.src, file: item.file, obj, loop: !!this.state.scenLoop });
     if (!sent) return say('서버 연결을 확인하고 다시 눌러 주세요.');
     say(info.workbench ? '투사 작업실로 전송 · ' + item.title :
-        info.outputs ? '재생: ' + item.title : '재생 전송 · 투사 작업실 또는 빔 화면을 확인하세요.');
+        info.outputs ? '재생: ' + item.title : '재생 전송 · 투사 작업실을 확인하세요.');
   }
-  pauseVideo() { this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'pause' }); this.setState({ scenMsg: '정지 · 그 장면에서 멈춤' }); }
+  // 음성: 시나리오 영상에 들어 있는 목소리만 PC 소리로 튼다 (빔 화면은 건드리지 않음). 켜져 있으면 스피커를 그 사물 쪽으로 먼저 돌린다
+  async playVoice(x) {
+    if (this.demo) this.demo.cancel();
+    this.stopVoice();
+    const token = (this.voiceToken = (this.voiceToken || 0) + 1), s = this.state, az = x.obj && s.az ? s.az[x.obj] : null;
+    const a = this.voiceEl = new Audio(x.src); a.volume = Math.max(0, Math.min(1, (s.vol == null ? 100 : s.vol) / 100));
+    a.onended = a.onerror = () => { if (this.voiceEl === a) { this.voiceEl = null; this.setState({ voiceOn: '' }); } };
+    this.setState({ voiceOn: x.src, obj: x.obj || s.obj });
+    if (s.scenTurn && typeof az === 'number') {
+      this.calGo(az);
+      const t0 = Date.now();
+      while (Date.now() - t0 < 4000) {
+        await new Promise((r) => setTimeout(r, 120));
+        if (token !== this.voiceToken) return;
+        const pi = this.link.info || {}, simOk = Math.abs(this.deg - az) <= 1, piOk = !pi.ok || typeof pi.deg !== 'number' || Math.abs(pi.deg - az) <= 1.5;
+        if (simOk && piOk && Date.now() - t0 > 300) break;
+      }
+    }
+    if (token !== this.voiceToken) return;
+    a.play().catch(() => { if (this.voiceEl === a) { this.voiceEl = null; this.setState({ voiceOn: '' }); } });
+  }
+  stopVoice() { this.voiceToken = (this.voiceToken || 0) + 1; if (this.voiceEl) { this.voiceEl.pause(); this.voiceEl = null; } if (this.state.voiceOn) this.setState({ voiceOn: '' }); }
+  // 표정: 같은 표정을 네 사물에 한꺼번에 띄운다 (사물마다 자기 영상)
+  playFaceAll(kind) {
+    if (this.demo) this.demo.cancel();
+    this.playToken = (this.playToken || 0) + 1;
+    const isPic = (x) => /\.(jpe?g|png)$/i.test(x.file);
+    const all = (this.state.videos || []).filter((x) => x.scen === 'face' && x.obj && (x.kind || (['basic', 'blink', 'left', 'right', 'smile'].find((k) => String(x.file || '').toLowerCase().includes(k)) || '')) === kind);
+    const items = ['pot', 'cal', 'tum', 'alm'].map((o) => all.find((x) => x.obj === o && !isPic(x)) || all.find((x) => x.obj === o)).filter(Boolean); // 사물마다 하나, 영상이 있으면 영상
+    let sent = 0;
+    items.forEach((x) => { if (this.link.send({ type: 'video', action: 'play', src: x.src, file: x.file, obj: x.obj, keep: sent > 0, loop: !/\.(jpe?g|png)$/i.test(x.file) })) sent++; });
+    this.setState({ faceAll: kind, scenMsg: !items.length ? '이 표정 파일이 없어요.' : !sent ? '서버 연결을 확인하고 다시 눌러 주세요.' : '네 사물에 띄움 · ' + items.length + '개' });
+  }
+  pauseVideo() { if (this.demo) this.demo.cancel(); this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'pause' }); this.setState({ scenMsg: '정지 · 그 장면에서 멈춤' }); }
   setLoop(on) { try { localStorage.setItem('gt.loop', on ? '1' : '0'); } catch (e) {} this.setState({ scenLoop: on }); this.link.send({ type: 'video', action: 'loop', loop: on }); }
-  stopVideo() { this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'stop' }); this.setState({ scenMsg: '화면 끔' }); }
+  stopVideo() { if (this.demo) this.demo.cancel(); if (this.state.faceAll) this.setState({ faceAll: '' }); this.playToken = (this.playToken || 0) + 1; this.link.send({ type: 'video', action: 'stop' }); this.setState({ scenMsg: '화면 끔' }); }
   calGo(deg) { if (deg == null || !this.R) return; if (!this.state.hw && this.link.info.ok) this.setState({ hw: true }); this.sent.key = ''; this.goLive(Math.max(-this.R.LIMIT, Math.min(this.R.LIMIT, Math.round(deg * 2) / 2))); }
   calJog(dir, step) { // dir -1: 화면 왼쪽으로, +1: 오른쪽으로
     const base = this.state.live ? this.want : this.deg;
@@ -175,6 +214,8 @@ class Host extends MainLogic {
     // 화면이 느려도(프레임이 적어도) 실제 시간대로 진행 → 실물 로봇 타이밍이 늦어지지 않게
     const n = performance.now(); if (this.lastN) dt = Math.min(0.25, (n - this.lastN) / 1000); this.lastN = n;
     super.frame(dt);
+    // 사람이 웃는 동안은 3D 화면의 사물 눈도 모두 웃는 눈으로
+    if (this.stage && ((this.demo && this.demo.smiling) || this.state.faceAll === 'smile')) this.stage.setEyes({ pot: { type: 'smile' }, cal: { type: 'smile' }, tum: { type: 'smile' }, alm: { type: 'smile' } });
     if (!this.R || !this.clip) return;
     const s = this.state, R = this.R, now = performance.now(), tg = this.target();
     // 서보 명령 (바뀔 때 + 2초마다 다시)
@@ -290,17 +331,38 @@ class Host extends MainLogic {
     v.depUrlDraft = s.depUrlDraft; v.depUrlType = (e) => this.setState({ depUrlDraft: e.target.value });
     v.depUrlSet = (e) => { e.preventDefault(); D.set({ kind: 'url', url: s.depUrlDraft.trim() }); };
     v.mapMode = MAP;
-    const vids = s.videos || [], nums = [...new Set([1, 2, 3, ...vids.map((x) => x.scen).filter((n) => n > 0)])].sort((a, b) => a - b);
+    const show = this.demo ? this.demo.cfg.scens : null; // 시연 때 보여 줄 시나리오만 (demo/demo.json 의 scens)
+    const vids = s.videos || [], nums = [...new Set([1, 2, 3, ...vids.map((x) => x.scen).filter((n) => n > 0)])].filter((n) => !show || !show.length || show.includes(n)).sort((a, b) => a - b);
     v.scens = nums.map((n) => ({ n, items: vids.filter((x) => x.scen === n).map((x) => ({ ...x, play: () => this.playVideo(x) })) }));
     // 오른쪽 패널: 탭 = 시나리오 1/2/3, 그 아래 = 그 번호의 영상 파일들
     // 표정 영상은 왼쪽 패널의 '표정' 탭으로
-    v.faceVids = vids.filter((x) => x.scen === 'face').map((x) => ({ ...x, play: () => this.playVideo(x) }));
-    v.leftFace = !!s.leftFace;
-    v.ltabs = v.ltabs.map((t) => Object.assign({}, t, { on: t.on && !s.leftFace, line: s.leftFace ? 'transparent' : t.line, ink: s.leftFace ? '#5b656d' : t.ink, pick: () => { this.setState({ leftFace: false }); t.pick(); } }));
-    v.ltabs.push({ name: '표정', on: !!s.leftFace, line: s.leftFace ? '#16191c' : 'transparent', ink: s.leftFace ? '#16191c' : '#5b656d', pick: () => this.setState({ leftFace: true }) });
+    // 왼쪽 탭: 음성(시나리오 영상의 목소리) / 행동 / 표정(표정별 버튼, 네 사물 같이)
+    const lt = s.leftTab || 'face', ltab = (k, name, pick) => ({ name, on: lt === k, line: lt === k ? '#16191c' : 'transparent', ink: lt === k ? '#16191c' : '#5b656d', pick });
+    v.leftTab = lt;
+    v.ltabs = [ltab('face', '표정', () => this.setState({ leftTab: 'face' })), ltab('move', '행동', () => this.setState({ leftTab: 'move', ltab: 'move' })), ltab('voice', '음성', () => this.setState({ leftTab: 'voice' }))];
+    const seenVoice = {};
+    v.voices = vids.filter((x) => typeof x.scen === 'number' && x.scen > 0).map((x) => {
+      const m = /^\s*\[?\s*(S\s*\d+(?:\s*-\s*\d+)?)\s*([LR])?\s*\]?\s*(.*)$/i.exec(x.name || ''), tag = m ? m[1].replace(/\s/g, '').toUpperCase() : x.title;
+      const rest = (m ? m[3] : x.name || '').replace(/\.mp4$/i, '').replace(/_(left|right)$/i, '').split('_').map((t) => t.trim()).filter(Boolean);
+      const line = rest.slice(1).join(' ') || rest[0] || x.title, on = s.voiceOn === x.src;
+      return { key: tag, side: m && m[2] ? m[2].toUpperCase() : '', name: line, who: NAME[x.obj] || '', tag, on, bg: on ? '#16191c' : '#eceff1', ink: on ? '#fff' : '#16191c', sub: on ? '#c9d0d5' : '#5b656d', play: () => (on ? this.stopVoice() : this.playVoice(x)) };
+    }).filter((x) => { if (this.demo && (this.demo.cfg.voiceSkip || []).includes(x.key)) return false; if (seenVoice[x.key]) return false; seenVoice[x.key] = 1; return true; }); // L/R 은 목소리가 같아서 하나만
+    const kindOf = (x) => x.kind || (['basic', 'blink', 'left', 'right', 'smile'].find((k) => String(x.file || '').toLowerCase().includes(k)) || ''); // 서버가 kind 를 안 주면 파일 이름으로
+    const fk = [['basic', '기본'], ['blink', '깜박'], ['left', '왼쪽 보기'], ['right', '오른쪽 보기'], ['smile', '웃음']];
+    v.faceKinds = fk.map(([k, name]) => ({ name, n: vids.filter((x) => x.scen === 'face' && x.obj && kindOf(x) === k).length, on: s.faceAll === k, play: () => this.playFaceAll(k) })).filter((x) => x.n);
     const keys = nums, cur = keys.includes(s.scenTab) ? s.scenTab : keys[0];
-    v.rtabs = keys.map((n) => ({ name: n === 'face' ? '표정' : '시나리오 ' + n, on: n === cur, bg: n === cur ? '#ffffff' : 'transparent', pick: () => { this.setState({ scenTab: n }); if (typeof n === 'number') this.saveCfg({ scene: n }); } }));
-    v.rtabCols = keys.length;
+    // 오른쪽 패널: [시나리오 | 라이브 데모] 두 탭. 바꾸면 다른 쪽에서 돌던 것을 멈춘다
+    const rm = s.rmode === 'live' ? 'live' : 'scen';
+    const setMode = (m) => () => {
+      if (m === rm) return;
+      if (this.demo) this.demo.enter(m);
+      if (m === 'scen') { this.stopVoice(); if (s.faceAll) this.stopVideo(); }
+      this.setState({ rmode: m });
+    };
+    v.rmode = rm; v.isLive = rm === 'live';
+    v.rtabs = [['scen', '시나리오'], ['live', '라이브 데모']].map(([k, name]) => ({ name, on: k === rm, bg: k === rm ? '#ffffff' : 'transparent', pick: setMode(k) }));
+    v.rtabCols = 2;
+    v.jogL = () => this.calJog(-1, 5); v.jogR = () => this.calJog(1, 5); const jd = Math.round(this.state.live ? this.want : this.deg); v.jogDeg = (jd < 0 ? '−' : '') + Math.abs(jd) + '°';
     v.scenCur = v.scens.find((g) => g.n === cur);
     v.isScen = true; v.isMotion = false; v.isFace = false; v.isSound = false;
     const so = s.obj, sd = (s.az || {})[so];
@@ -311,6 +373,7 @@ class Host extends MainLogic {
     v.scenMsg = s.scenMsg; v.stopVideo = () => this.stopVideo(); v.pauseVideo = () => this.pauseVideo(); v.scenLoop = !!s.scenLoop; v.toggleLoop = () => this.setLoop(!s.scenLoop); v.reloadVideos = () => this.loadVideos();
     v.outputs = pi.outputs || 0;
     v.workbench = !!pi.workbench;
+    v.demo = this.demo ? this.demo.vals() : null;
         return v;
   }
 
@@ -355,14 +418,18 @@ ${v.isOff && html`<button type="button" onClick=${v.wake} style="width: 100%; ma
 <div role="group" aria-label="목록 종류" style="display: flex; gap: 20px; border-bottom: 1px solid #dde2e5">
 ${v.ltabs.map((t) => html`<button type="button" onClick=${t.pick} aria-pressed=${t.on} style=${`min-height: 40px; padding: 0; border: 0; border-bottom: 2px solid ${t.line}; background: none; color: ${t.ink}; font-size: 15px; font-weight: 600`}>${t.name}</button>`)}
 </div>
-${v.leftFace ? html`<div style="display: flex; flex-direction: column; gap: 4px">
-${v.faceVids.length ? v.faceVids.map((x) => html`<button type="button" onClick=${x.play} style="display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 12px; background: #eceff1; text-align: left; font-weight: 600"><span aria-hidden="true" style="flex: none; font-size: 11px">▶</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${x.title}</span></button>`) : html`<span style="color: #9aa4ab; font-size: 13px">videos/face 폴더가 비어 있어요</span>`}
+${v.leftTab === 'voice' && html`<div style="display: flex; flex-direction: column; gap: 4px">
+${v.voices.length ? v.voices.map((x) => html`<button type="button" onClick=${x.play} aria-pressed=${x.on} style=${`display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 12px; border: 0; border-radius: 12px; background: ${x.bg}; color: ${x.ink}; text-align: left`}><span aria-hidden="true" style="flex: none; width: 12px; font-size: 11px">${x.on ? '■' : '▶'}</span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 600">${x.name}</span><span style=${`display: block; color: ${x.sub}; font-size: 12px`}>${x.who}</span></span><span style=${`flex: none; color: ${x.sub}; font-size: 12px`}>${x.tag}</span></button>`)
+    : html`<span style="color: #5b656d; font-size: 13px">videos 폴더에 시나리오 영상이 없어요.</span>`}
+<span style="color: #5b656d; font-size: 12px">누르면 스피커가 그 사물 쪽으로 돈 뒤 목소리만 나와요. 다시 누르면 멈춰요.</span>
+</div>`}
+${v.leftTab === 'face' && html`<div style="display: flex; flex-direction: column; gap: 8px">
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px">
-<button type="button" onClick=${v.toggleLoop} aria-pressed=${v.scenLoop} style=${`min-height: 40px; border: 0; border-radius: 12px; background: ${v.scenLoop ? '#16191c' : '#eceff1'}; color: ${v.scenLoop ? '#fff' : '#16191c'}; font-size: 13px; font-weight: 600`}>반복 재생 ${v.scenLoop ? '켜짐' : '꺼짐'}</button>
-<button type="button" onClick=${v.pauseVideo} style="min-height: 40px; border: 0; border-radius: 12px; background: #eceff1; font-size: 13px; font-weight: 600">❚❚ 정지</button>
+${v.faceKinds.map((x) => html`<button type="button" onClick=${x.play} aria-pressed=${x.on} style=${`min-height: 52px; padding: 0 8px; border: 0; border-radius: 12px; background: ${x.on ? '#16191c' : '#eceff1'}; color: ${x.on ? '#fff' : '#16191c'}; font-size: 14px; font-weight: 600`}>${x.name}</button>`)}
 </div>
-<span style="color: #5b656d; font-size: 12px">${v.scenMsg || '이름을 누르면 고른 사물 쪽으로 돌린 뒤 빔프 창에 띄워요.'}</span>
-</div>` : html`<div style="display: flex; flex-direction: column; gap: 4px; margin: 0 -8px">
+<span style="color: #5b656d; font-size: 12px">누르면 네 사물이 같은 표정을 함께 지어요.</span>
+</div>`}
+${v.leftTab === 'move' && html`<div style="display: flex; flex-direction: column; gap: 4px; margin: 0 -8px">
 ${v.items.map((i) => html`<button type="button" onClick=${i.pick} aria-pressed=${i.on} style=${`display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 12px; background: ${i.bg}; text-align: left`}>
 <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">${i.name}</span><span style="display: block; color: #5b656d; font-size: 13px">${i.desc}</span></span>
 <span style="color: #5b656d; font-size: 13px; white-space: nowrap">${i.len}</span>
@@ -376,7 +443,7 @@ ${v.objs.map((o) => html`<button type="button" onClick=${o.look} aria-pressed=${
 </section>`}
 
 ${!MAP && html`<section class="right" aria-label="세부 설정" style="display: flex; flex-direction: column; gap: 18px; padding: 20px; box-sizing: border-box; border-radius: 22px; background: rgba(255,255,255,.93); overflow-y: auto">
-<div role="group" aria-label="시나리오" style=${`display: grid; grid-template-columns: repeat(${v.rtabCols}, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 13px; background: #eceff1`}>
+<div role="group" aria-label="모드" style=${`display: grid; grid-template-columns: repeat(${v.rtabCols}, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 13px; background: #eceff1`}>
 ${v.rtabs.map((t) => html`<button type="button" onClick=${t.pick} aria-pressed=${t.on} style=${`min-height: 36px; padding: 0; border: 0; border-radius: 10px; background: ${t.bg}; font-weight: 600`}>${t.name}</button>`)}
 </div>
 
@@ -418,38 +485,29 @@ ${v.isSound && html`
 <p style="margin: 0; color: #5b656d; font-size: 13px">로봇이 사물 쪽으로 소리를 쏘면, 사물이 직접 말하는 것처럼 들립니다.</p>
 `}
 ${v.isScen && html`
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 14px; background: #eceff1">
-<span style="min-width: 0"><span style="display: block; color: #5b656d; font-size: 12px">재생할 사물</span><span style="display: block; font-size: 17px; font-weight: 600">${v.scenObj}<span style="margin-left: 6px; color: #5b656d; font-size: 13px; font-weight: 500">${v.scenObjDeg}</span></span></span>
-<span style="flex: none; max-width: 120px; color: #5b656d; font-size: 12px; text-align: right">3D 화면이나 왼쪽 목록에서 사물 이름을 눌러 바꿔요</span>
-</div>
-<div style="display: flex; flex-direction: column; gap: 14px">
-${((g) => html`<div style="display: flex; flex-direction: column; gap: 6px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 600">영상 파일</h2>
-${g.items.length ? g.items.map((x) => html`<button type="button" onClick=${x.play} style="display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: #eceff1; text-align: left; font-weight: 600"><span aria-hidden="true" style="flex: none; font-size: 11px">▶</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${x.title}</span></button>`)
- : html`<div style="display: flex; align-items: center; min-height: 46px; padding: 0 14px; border-radius: 12px; background: #f3f5f6; color: #9aa4ab; font-size: 13px">videos/${g.n}_이름.mp4 를 넣어 주세요</div>`}
-</div>`)(v.scenCur)}
-<button type="button" onClick=${v.reloadVideos} style="align-self: flex-start; min-height: 28px; padding: 0; border: 0; background: none; color: #1f6f93; font-size: 13px; font-weight: 600">영상 목록 새로고침</button>
-</div>
-<div style="display: flex; flex-direction: column; gap: 10px; margin-top: auto">
+${v.demo && demoTemplate(v.demo, v.rmode)}
+${v.isLive && html`<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: #eceff1">
+<div style="display: flex; align-items: baseline; justify-content: space-between"><span style="font-size: 14px; font-weight: 600">스피커 좌우로 돌리기</span><span style="color: #5b656d; font-size: 13px; font-variant-numeric: tabular-nums">${v.jogDeg}</span></div>
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px">
-<button type="button" onClick=${v.toggleLoop} aria-pressed=${v.scenLoop} style=${`min-height: 40px; border: 0; border-radius: 12px; background: ${v.scenLoop ? '#16191c' : '#eceff1'}; color: ${v.scenLoop ? '#fff' : '#16191c'}; font-size: 13px; font-weight: 600`}>반복 재생 ${v.scenLoop ? '켜짐' : '꺼짐'}</button>
-<button type="button" onClick=${v.pauseVideo} style="min-height: 40px; border: 0; border-radius: 12px; background: #eceff1; font-size: 13px; font-weight: 600">❚❚ 정지</button>
+<button type="button" onClick=${v.jogL} style="min-height: 44px; border: 0; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 600">◀ 왼쪽</button>
+<button type="button" onClick=${v.jogR} style="min-height: 44px; border: 0; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 600">오른쪽 ▶</button>
 </div>
-<button type="button" onClick=${v.toggleBeamCalib} aria-pressed=${v.beamCalib} style=${`min-height: 40px; border: 0; border-radius: 12px; background: ${v.beamCalib ? '#f2c14e' : '#eceff1'}; color: #16191c; font-size: 13px; font-weight: 600`}>${v.beamCalib ? '빔 맞추기 끝내기' : '빔 맞추기 · 사물 앞면에 영상 위치 잡기'}</button>
-<div role="group" aria-label="재생 시작" style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 4px; border-radius: 13px; background: #eceff1">
-${[[0, '바로 재생'], [2, '2초 뒤']].map((d) => html`<button type="button" onClick=${v.setDelay(d[0])} aria-pressed=${v.scenDelay === d[0]} style=${`min-height: 32px; padding: 0; border: 0; border-radius: 10px; background: ${v.scenDelay === d[0] ? '#fff' : 'transparent'}; font-size: 13px; font-weight: 600`}>${d[1]}</button>`)}
-</div>
-<label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px"><span><span style="display: block; font-weight: 600">사물 쪽으로 돌린 뒤 재생</span><span style="display: block; color: #5b656d; font-size: 12px">고른 사물 위치로 스피커를 먼저 돌려요</span></span><input type="checkbox" checked=${v.scenTurn} onChange=${v.toggleTurn} style="width: 20px; height: 20px; accent-color: #1f6f93" /></label>
-<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #5b656d">
-<span style="flex: 1; min-width: 0">${v.scenMsg || (v.workbench ? '투사 작업실 연결됨 · 5번 탭에서 미리보기' : v.outputs ? '빔프로젝터 화면 연결됨' : '투사 작업실 또는 빔 화면을 열어 주세요.')}</span>
-<a href="projector.html" target="_blank" style="flex: none; color: #1f6f93; font-weight: 600; text-decoration: none">출력 창 열기</a>
-<button type="button" onClick=${v.stopVideo} title="빔 화면을 검게 비워요" style="flex: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: #eceff1; font-size: 12px; font-weight: 600">화면 끄기</button>
-</div>
-</div>
+<span style="color: #5b656d; font-size: 12px">한 번에 5°씩 돌아요. 왼쪽 목록의 사물 이름을 누르면 그 사물 쪽으로 바로 돌아요.</span>
+<a href="remote.html" target="_blank" style="display: flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 12px; background: #16191c; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none">현장 조종기 열기 →</a>
+</div>`}
 `}
 </section>`}
 
-${!MAP && html`<section class="bot" aria-label="재생" style="display: flex; flex-direction: column; gap: 10px">
+${!MAP && v.demo && v.demo.running && !v.isLive && html`<section class="bot" aria-label="시나리오 진행" style="display: flex; flex-direction: column; justify-content: flex-end">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; border-radius: 22px; background: rgba(255,255,255,.93)">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px"><strong style="font-size: 15px; font-weight: 600">시나리오 진행</strong><span aria-live="polite" style="color: #5b656d; font-size: 13px">${v.demo.msg}</span></div>
+<div style="position: relative; height: 34px; border-radius: 10px; background: #eceff1">
+${v.demo.prog.blocks.map((b) => html`<div style=${`position: absolute; top: 4px; bottom: 4px; left: ${b.x}%; width: ${b.w}%; padding: 0 8px; box-sizing: border-box; border-radius: 7px; background: ${b.on ? '#1f6f93' : b.done ? '#9fb8c5' : '#fff'}; color: ${b.on || b.done ? '#fff' : '#16191c'}; font-size: 12px; font-weight: 600; line-height: 26px; white-space: nowrap; overflow: hidden`}>${b.name}</div>`)}
+<div aria-hidden="true" style=${`position: absolute; top: -3px; bottom: -3px; left: ${v.demo.prog.head}%; width: 2px; margin-left: -1px; border-radius: 1px; background: #16191c; transition: left .1s linear`}></div>
+</div>
+</div>
+</section>`}
+${!MAP && html`<section class="bot" aria-label="재생" style="display: none">
 <div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 12px; border-radius: 22px; background: rgba(255,255,255,.93)">
 <div style="display: flex; align-items: center; gap: 12px">
 <button type="button" onClick=${v.toggle} aria-label=${v.playLabel} style="flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: #16191c; color: #fff; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d=${v.playPath}></path></svg></button>
@@ -466,11 +524,6 @@ ${v.blocks.map((b) => html`<div style=${`position: absolute; top: 3px; bottom: 3
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: #5b656d"><span style="display: flex; align-items: center; gap: 6px"><svg width="20" height="4" aria-hidden="true"><path d="M0 2H20" stroke="#1f6f93" stroke-width="3"></path></svg>실제로 움직이는 각도</span><span style="display: flex; align-items: center; gap: 6px"><svg width="20" height="4" aria-hidden="true"><path d="M0 2H20" stroke="#7d8a93" stroke-width="2" stroke-dasharray="3 3"></path></svg>보낸 명령</span></div>
 </div>
-<form onSubmit=${v.say} style="display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 8px 8px 16px; border-radius: 18px; background: rgba(255,255,255,.93)">
-<select aria-label="말할 사물" value=${v.obj} onChange=${v.setObj} style="min-height: 44px; border: 0; background: transparent; font: inherit; font-weight: 600; color: inherit"><option value="pot">화분</option><option value="cal">캘린더</option><option value="tum">텀블러</option><option value="alm">알람시계</option></select>
-<input type="text" aria-label="사물이 할 말" placeholder="사물이 할 말을 적어 주세요" value=${v.text} onInput=${v.setText} style="flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; font-size: 15px" />
-<button type="submit" style="flex: none; min-height: 44px; padding: 0 20px; border: 0; border-radius: 13px; background: #1f6f93; color: #fff; font-weight: 600">말하기</button>
-</form>
 </section>`}
 </main>`;
   }

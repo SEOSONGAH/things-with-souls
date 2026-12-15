@@ -80,15 +80,9 @@ class Remote extends RemoteLogic {
 ${v.objs.map((o) => html`<button type="button" onClick=${o.look} aria-pressed=${o.on} style=${`position: absolute; left: ${o.x}; top: ${o.y}; width: 108px; height: 52px; padding: 0; border: 0; border-radius: 26px; background: ${o.bg}; color: ${o.ink}; font-weight: 600`}>${o.name}</button>`)}
 </section>
 
-<section aria-label="말과 설정" style="display: flex; flex-direction: column; gap: 14px; min-height: 0">
-<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 30px; background: #191d21">
-<div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">${v.lineTitle}</h2><span style="font-size: 15px; color: #8fd0ec">${v.sayState}</span></div>
-${v.lines.map((l) => html`<button type="button" onClick=${l.say} style=${`min-height: 60px; padding: 8px 18px; border: 0; border-radius: 18px; background: ${l.bg}; color: ${l.ink}; font-size: 16px; font-weight: 500; line-height: 1.35; text-align: left`}>${l.text}</button>`)}
-<form onSubmit=${v.sayOwn} style="display: flex; gap: 8px; margin: auto 0 0"><input type="text" aria-label="직접 쓴 말" placeholder="직접 쓰기" value=${v.text} onInput=${v.setText} style="flex: 1; min-width: 0; height: 52px; box-sizing: border-box; padding: 0 18px; border: 1px solid #59656d; border-radius: 18px; background: transparent" /><button type="submit" style="flex: none; height: 52px; padding: 0 20px; border: 0; border-radius: 18px; background: #8fd0ec; color: #0e1a20; font-weight: 600">말하기</button></form>
-</div>
+<section aria-label="설정" style="display: flex; flex-direction: column; gap: 14px; min-height: 0">
 <div style="padding: 18px 22px 12px; border-radius: 30px; background: #191d21">
 <label style="display: block"><span style="display: flex; justify-content: space-between; font-weight: 500"><span>도는 빠르기</span><span style="color: #a3afb7">${v.speedText}</span></span><input class="rd" type="range" min="3" max="40" step="1" value=${v.speed} onInput=${v.setSpeed} style=${`background-size: ${v.speedFill} 8px, 100% 8px`} /></label>
-<label style="display: block; margin-top: 6px"><span style="display: flex; justify-content: space-between; font-weight: 500"><span>음량</span><span style="color: #a3afb7">${v.volText}</span></span><input class="rd" type="range" min="0" max="100" step="5" value=${v.vol} onInput=${v.setVol} style=${`background-size: ${v.volText} 8px, 100% 8px`} /></label>
 </div>
 </section>
 </div>

@@ -412,7 +412,7 @@ def list_videos():
     fd = os.path.join(d, "face")
     if os.path.isdir(fd):
         import unicodedata
-        kinds = [("basic", "기본"), ("blink", "깜박"), ("left", "왼쪽 보기"), ("right", "오른쪽 보기")]
+        kinds = [("basic", "기본"), ("blink", "깜박"), ("left", "왼쪽 보기"), ("right", "오른쪽 보기"), ("smile", "웃음")]
         order = {"pot": 0, "cal": 1, "tum": 2, "alm": 3}
         faces = []
         for f in os.listdir(fd):
@@ -423,7 +423,7 @@ def list_videos():
             objname = {"pot": "화분", "cal": "캘린더", "tum": "텀블러", "alm": "알람시계"}.get(obj, "")
             ki = next((i for i, (k, _) in enumerate(kinds) if k in low), 9)
             title = (objname + " " + kinds[ki][1]).strip() if ki < 9 and objname else os.path.splitext(unicodedata.normalize("NFC", f))[0]
-            faces.append({"file": f, "src": "videos/face/" + quote(f), "scen": "face", "obj": obj, "title": title,
+            faces.append({"file": f, "src": "videos/face/" + quote(f), "scen": "face", "obj": obj, "title": title, "kind": kinds[ki][0] if ki < 9 else "",
                           "loop": not low.endswith((".jpg", ".jpeg", ".png")) and ki < 9,
                           "_k": (order.get(obj, 9), ki, low)})
         faces.sort(key=lambda x: x.pop("_k"))
@@ -431,6 +431,11 @@ def list_videos():
     return out
 
 speaker_cam = None
+
+# 사람 표정 인식(FER+). PC 시뮬레이터가 켜면 스피커 카메라를 읽어 결과를 본체 화면으로 보낸다.
+from emotion import EmotionWatcher, PcCam
+pc_cam = PcCam()  # 이 PC 카메라 (/cam/pc, 표정 인식과 함께 씀)
+emotion_watch = EmotionWatcher(lambda: speaker_cam, lambda text: broadcast(["host"], text), pc=pc_cam)
 
 
 class Server(ThreadingHTTPServer):
@@ -487,6 +492,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if u.path == "/cam/speaker":
             return self.mjpeg(speaker_cam)
+        if u.path == "/cam/pc":
+            return self.mjpeg(pc_cam)
         if u.path == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
             return self.websocket(parse_qs(u.query).get("role", ["remote"])[0])
         return super().do_GET()
@@ -527,6 +534,13 @@ class Handler(SimpleHTTPRequestHandler):
                         except (ValueError, TypeError):
                             pass
                         continue
+                    if msg.startswith('{"type":"emotion"'):
+                        try:
+                            em = json.loads(msg)
+                            emotion_watch.set(em.get("on"), em.get("cam"))
+                        except ValueError:
+                            pass
+                        continue
                     if msg.startswith('{"type":"servo"'):
                         try:
                             bridge.submit(json.loads(msg))
@@ -555,6 +569,9 @@ class Handler(SimpleHTTPRequestHandler):
         finally:
             with lock:
                 clients[role].discard(ws)
+                host_left = role == "host" and not clients["host"]
+            if host_left:
+                emotion_watch.set(False)  # 본체 화면이 닫히면 표정 인식도 쉰다
             print(f"[종료] {role} {self.client_address[0]}")
             announce()
             self.close_connection = True

@@ -73,7 +73,7 @@ function sample(c,t){var i=Math.max(0,Math.min(c.track.length-1,t/0.02)),a=Math.
 function at(list,t){for(var i=list.length-1;i>=0;i--)if(t>=list[i].t0&&t<list[i].t1)return list[i];return null}
 
 // ---- eyes: joined whites with a black outline
-var EXPR={calm:{name:'평소'},talk:{name:'말하기',p:1.06},worry:{name:'걱정',out:.34,in_:.02,gy:-.12,p:1.12,brow:1},shy:{name:'수줍음',out:.12,in_:.12,gx:.35,gy:.28,blush:1},glare:{name:'째려보기',out:.22,in_:.5,p:.86},sad:{name:'시무룩',out:.52,in_:.24,gy:.4}};
+var EXPR={calm:{name:'평소'},talk:{name:'말하기',p:1.06},worry:{name:'걱정',out:.34,in_:.02,gy:-.12,p:1.12,brow:1},shy:{name:'수줍음',out:.12,in_:.12,gx:.35,gy:.28,blush:1},glare:{name:'째려보기',out:.22,in_:.5,p:.86},sad:{name:'시무룩',out:.52,in_:.24,gy:.4},smile:{name:'웃음',smile:1,gy:-.12}};
 function drawEyes(g,w,h,o){
   var e=EXPR[o.type]||EXPR.calm,op=o.open==null?1:o.open,gx=(o.gx||0)+(e.gx||0),gy=(o.gy||0)+(e.gy||0);
   g.clearRect(0,0,w,h);
@@ -91,8 +91,41 @@ function drawEyes(g,w,h,o){
     g.restore();g.lineWidth=lw;g.strokeStyle='#17131c';g.beginPath();g.ellipse(cx,cy,rx,ry,0,0,7);g.stroke();g.restore();
     if((e.in_||0)+(e.out||0)>.05||op<1){g.save();g.beginPath();g.ellipse(cx,cy,rx+lw/2,ry+lw/2,0,0,7);g.clip();g.beginPath();g.moveTo(xi,inY);g.lineTo(xo,outY);g.lineWidth=lw*1.7;g.strokeStyle='#17131c';g.stroke();g.restore()}
     if(e.brow){g.beginPath();g.moveTo(cx-s*rx*.3,cy-ry*1.22);g.lineTo(cx+s*rx*.75,cy-ry*1.0);g.lineWidth=lw*1.5;g.lineCap='round';g.strokeStyle='#17131c';g.stroke()}
+    if(e.smile){g.save();g.globalCompositeOperation='destination-out';g.beginPath();g.ellipse(cx,cy+ry*1.12,rx*1.3,ry*.8,0,0,7);g.fill();g.restore();g.save();g.beginPath();g.ellipse(cx,cy,rx+lw/2,ry+lw/2,0,0,7);g.clip();g.beginPath();g.ellipse(cx,cy+ry*1.12,rx*1.3,ry*.8,0,Math.PI,2*Math.PI);g.lineWidth=lw*1.6;g.strokeStyle='#17131c';g.stroke();g.restore()}
     if(e.blush){g.beginPath();g.ellipse(cx+s*rx*1.25,cy+ry*.85,rx*.36,ry*.13,0,0,7);g.fillStyle='rgba(238,120,120,.75)';g.fill()}
   });
+}
+
+// ---- 사물별 눈 그림: videos/face/<사물> basic.jpg, smile.jpg 를 3D 사물 눈으로 쓴다 (없으면 위의 그린 눈)
+var FACE={};
+function faceImg(id,kind){
+  var k=id+'/'+kind,f=FACE[k];if(f)return f.ok?f.c:null;
+  f=FACE[k]={ok:false,c:null};if(!OBJ[id]||typeof Image==='undefined')return null;
+  var im=new Image();
+  im.onload=function(){try{
+    var N=540,c=document.createElement('canvas');c.width=c.height=N;var g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);
+    var d=g.getImageData(0,0,N,N),a=d.data,seen=new Uint8Array(N*N),st=[],i,x,y,TH=56;
+    function push(x,y){var j=y*N+x;if(seen[j])return;var o=j*4;if(Math.max(a[o],a[o+1],a[o+2])>TH)return;seen[j]=1;st.push(j)}
+    for(i=0;i<N;i++){push(i,0);push(i,N-1);push(0,i);push(N-1,i)}
+    while(st.length){var j=st.pop();x=j%N;y=(j-x)/N;if(x>0)push(x-1,y);if(x<N-1)push(x+1,y);if(y>0)push(x,y-1);if(y<N-1)push(x,y+1)}
+    var x0=N,y0=N,x1=0,y1=0;
+    for(i=0;i<N*N;i++){if(seen[i]){a[i*4+3]=0}else{x=i%N;y=(i-x)/N;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
+    if(x1<=x0||y1<=y0)return;
+    // 바깥 검정과 맞닿은 테두리는 밝기만큼만 남겨 가장자리를 부드럽게
+    for(y=1;y<N-1;y++)for(x=1;x<N-1;x++){i=y*N+x;if(seen[i])continue;if(seen[i-1]||seen[i+1]||seen[i-N]||seen[i+N]){var o=i*4,l=Math.max(a[o],a[o+1],a[o+2]);a[o+3]=Math.min(255,l*1.6)}}
+    g.putImageData(d,0,0);
+    var w=x1-x0+1,h=y1-y0+1,out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(c,x0,y0,w,h,0,0,w,h);
+    f.c=out;f.ok=true;
+  }catch(err){}};
+  var old='videos/face/'+encodeURIComponent(OBJ[id].name+' '+kind+'.jpg');
+  // 웃는 눈은 demo/face3d/<id>_smile.jpg (웃는 영상에서 뽑은 한 장)를 먼저 쓰고, 없으면 예전 그림
+  if(kind==='smile'){im.onerror=function(){im.onerror=null;im.src=old};im.src='demo/face3d/'+id+'_smile.jpg'}else im.src=old;
+  return null;
+}
+function drawFace(g,w,h,id,type,open){
+  var im=faceImg(id,type==='smile'?'smile':'basic')||(type==='smile'?faceImg(id,'basic'):null);if(!im)return false;
+  var k=Math.min(w*.96/im.width,h*.92/im.height),dw=im.width*k,dh=im.height*k,op=open==null?1:Math.max(.08,open);
+  g.clearRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(im,(w-dw)/2,(h-dh*op)/2,dw,dh*op);return true;
 }
 function b64(s,A){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new A(u.buffer)}
 var GEO=null;
@@ -249,7 +282,7 @@ Stage.prototype={
       if(e.at&&S.objs[e.at]){var t=S.objs[e.at].position,l=o.worldToLocal(new T.Vector3(t.x,0,t.z));gx=Math.max(-1,Math.min(1,l.x/90));gy=.1}
       var ph=(S.clock+id.charCodeAt(0)*.37)%3.4,op=ph<.16?Math.abs(ph/.08-1):1;
       if(e.type==='talk')gy+=Math.sin(S.clock*9)*.05;
-      drawEyes(q.tex.ctx,320,200,{type:e.type,gx:gx,gy:gy,open:op});q.tex.needsUpdate=true});
+      if(!drawFace(q.tex.ctx,320,200,id,e.type,op))drawEyes(q.tex.ctx,320,200,{type:e.type,gx:gx,gy:gy,open:op});q.tex.needsUpdate=true});
     S.r.render(S.scene,S.cam);
   },
   bind:function(){

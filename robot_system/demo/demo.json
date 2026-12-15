@@ -1,0 +1,13 @@
+{
+  "scens": [3],
+  "side": "L",
+  "steps": [
+    { "tag": "S3-1", "obj": "tum", "gap": 0.5 },
+    { "tag": "S3-2", "obj": "cal", "gap": 0.3 },
+    { "tag": "S3-3", "obj": "tum", "gap": 2.5 },
+    { "tag": "S3", "obj": "tum", "gap": 0 }
+  ],
+  "trigger": { "examples": "demo/can/examples.json", "threshold": 0.6, "hold": 3, "miss": 0.6, "crop": 2.2 },
+  "smile": { "threshold": 0.5, "on": 0.3, "off": 1.2 },
+  "voiceSkip": ["S1-1", "S1-4", "S2-1", "S2-6", "S2-7", "S3-3"]
+}

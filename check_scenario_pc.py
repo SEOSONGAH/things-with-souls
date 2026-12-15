@@ -102,10 +102,10 @@ def verify(address, bridge):
     check(info["port"] == address[1] and info["pi"]["enabled"] is False, "Unexpected server mode")
     videos = get_json(address, "/api/videos")["videos"]
     scenarios = [v for v in videos if v["scen"] in (1, 2, 3)]
-    check(len({v["src"] for v in videos}) == len({v["title"] for v in videos}) == len(videos) == 39,
-          "Expected 39 unique files and titles. Check for missing files or duplicate S1-4 aliases.")
-    check(len(scenarios) == 22 and sum(v["scen"] == "face" for v in videos) == 17,
-          "Expected 22 scenario clips and 17 face assets")
+    check(len({v["src"] for v in videos}) == len({v["title"] for v in videos}) == len(videos) == 43,
+          "Expected 43 unique files and titles. Check for missing files or duplicate S1-4 aliases.")
+    check(len(scenarios) == 22 and sum(v["scen"] == "face" for v in videos) == 21,
+          "Expected 22 scenario clips and 21 face assets (17 + 4 smile clips)")
     check(any(v["title"] == "S1-4 캘린더" and v["scen"] == 1 and v["obj"] == "cal" for v in videos),
           "Missing S1-4 calendar entry")
     shape = (bridge.size, bridge.size, 3)
@@ -143,9 +143,9 @@ def verify(address, bridge):
             command(ws, bridge, "stop")
             check(not bridge.active, f"Stop failed for {name}")
     check(audible == 15 and silent == SILENT, f"Unexpected audio: {audible} audible, silent {sorted(silent)}")
-    check(paused == 35, f"Expected 35 MP4s, got {paused}")
-    print("PASS HTTP + WebSocket -> UDP | 39 cached assets at 24 fps | 4 idle outlines | "
-          "22 scenarios (15 with sound, 7 silent) | 17 faces | 35 pauses, 39 stops | Pi off, dummy audio")
+    check(paused == 39, f"Expected 39 MP4s, got {paused}")
+    print("PASS HTTP + WebSocket -> UDP | 43 cached assets at 24 fps | 4 idle outlines | "
+          "22 scenarios (15 with sound, 7 silent) | 21 faces | 39 pauses, 43 stops | Pi off, dummy audio")
 
 
 def main():

@@ -212,7 +212,10 @@ class RobotBridge:
             role = OBJ_TO_ROLE.get(m.get('obj'))
             if role is None:
                 return
-            self.stop()  # 한 번에 하나만 (소리 겹침 방지)
+            if m.get('keep') and role in self.active:
+                self.active.pop(role).close()
+            elif not m.get('keep'):  # keep: 소리 없는 표정을 여러 사물에 같이 띄울 때
+                self.stop()  # 한 번에 하나만 (소리 겹침 방지)
             path = m['path']
             clip = Clip(path, bool(m.get('loop')), self.size)
             if not clip.still:
